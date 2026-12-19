@@ -27,9 +27,19 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
+    primary = Color(0xFFFF1841),
+    onPrimary = Color.White,
+    secondary = Color(0xFF4E5967),
+    onSecondary = Color.White,
+    tertiary = Color(0xFF161B23),
+    background = Color(0xFFFAFBFD),
+    onBackground = Color(0xFF161B23),
+    surface = Color(0xFFFAFBFD),
+    onSurface = Color(0xFF161B23),
+    surfaceVariant = Color(0xFFEAEDF3),
+    onSurfaceVariant = Color(0xFF4E5967),
+    surfaceTint = Color.Transparent,
+    outline = Color(0xFFD0D5DD)
 )
 
 @Composable

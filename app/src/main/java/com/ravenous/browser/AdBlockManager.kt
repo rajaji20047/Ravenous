@@ -85,7 +85,7 @@ class AdBlockManager(
                 origins: Array<out String>,
                 dataCollectionPermissions: Array<out String>
             ): GeckoResult<WebExtension.PermissionPromptResponse> {
-                if (closed || pendingAddon?.id != extension.id) {
+                if (closed || pendingAddon?.id != extension.id || activity.isFinishing || activity.isDestroyed) {
                     return GeckoResult.fromValue(
                         WebExtension.PermissionPromptResponse(false, false, false)
                     )
@@ -322,6 +322,6 @@ class AdBlockManager(
     }
 
     private fun notifyChanged() {
-        if (!closed) onChanged?.invoke()
+        if (!closed) main.post { if (!closed) onChanged?.invoke() }
     }
 }

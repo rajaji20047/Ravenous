@@ -26,7 +26,13 @@
         <item name="android:colorAccent">#FFFF1841</item>
     </style>
 
-    <style name="Theme.Ravenous" parent="android:Theme.DeviceDefault.Light.NoActionBar" />
+    <style name="Theme.Ravenous" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:colorBackground">@color/brave_dark_background</item>
+        <item name="android:windowBackground">@color/brave_dark_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorAccent">#FFFF1841</item>
+    </style>
 
     <style name="Theme.Ravenous.BraveDark" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:colorBackground">@color/brave_dark_background</item>

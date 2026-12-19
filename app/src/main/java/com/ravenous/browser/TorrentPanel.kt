@@ -419,7 +419,7 @@ class TorrentPanel(
                 }
                 listView.setOnItemClickListener { _, _, position, _ ->
                     if (hasParent && position == 0) {
-                        currentDir = currentDir.parentFile!!
+                        currentDir = currentDir.parentFile ?: root
                         renderFolder()
                         return@setOnItemClickListener
                     }
@@ -487,7 +487,7 @@ class TorrentPanel(
                 setTextColor(ink)
                 setPadding(0, dp(12), 0, dp(12))
                 isChecked = prefs.getBoolean(key, true)
-                SlimToggleStyle.apply(this, light, accent)
+                SlimToggleStyle.apply(this, !light, accent)
                 setOnCheckedChangeListener { _, checked ->
                     prefs.edit().putBoolean(key, checked).apply()
                     updateSummary()
@@ -512,6 +512,8 @@ class TorrentPanel(
             window.setGravity(Gravity.BOTTOM)
             window.setBackgroundDrawable(background(card, 24))
         }
+        dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(accent)
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
     }
 
     private fun command(action: String, id: String = "", value: String = "") {

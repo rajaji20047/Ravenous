@@ -6,8 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -58,12 +56,6 @@ class BackgroundPlaybackService : Service() {
         )
         val notificationManager = getSystemService(NotificationManager::class.java)
 
-        val appIcon = packageManager.getApplicationIcon(packageName)
-        val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        appIcon.setBounds(0, 0, canvas.width, canvas.height)
-        appIcon.draw(canvas)
-
         mediaSession.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, mediaTitle)
@@ -112,6 +104,16 @@ class BackgroundPlaybackService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    override fun onDestroy() {
+        if (::mediaSession.isInitialized) {
+            mediaSession.isActive = false
+            mediaSession.release()
+        }
+        geckoMediaSession = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
     }
 
     companion object {
