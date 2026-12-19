@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="brave_dark_background">#FF121217</color>
+    <color name="brave_dark_outline">#FF303038</color>
+    <color name="brave_dark_secondary">#FFB8B8C2</color>
+    <color name="brave_dark_surface">#FF202026</color>
+    <color name="ic_launcher_background">#FF15171A</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

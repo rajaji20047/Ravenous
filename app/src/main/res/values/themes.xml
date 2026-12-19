@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="RavenousLightPopupMenu" parent="android:Widget.DeviceDefault.Light.PopupMenu">
+        <item name="android:popupBackground">@drawable/popup_light</item>
+        <item name="android:popupElevation">8dp</item>
+    </style>
+
+    <style name="RavenousLightPopupTheme" parent="android:Theme.DeviceDefault.Light">
+        <item name="android:colorBackground">#FFF7F8FA</item>
+        <item name="android:textColorPrimary">@color/menu_text_light</item>
+        <item name="android:textColorSecondary">#FF4E5967</item>
+        <item name="android:popupMenuStyle">@style/RavenousLightPopupMenu</item>
+        <item name="android:colorAccent">#FFFF1841</item>
+    </style>
+
+    <style name="RavenousPopupMenu" parent="android:Widget.DeviceDefault.PopupMenu">
+        <item name="android:popupBackground">@drawable/popup_dark</item>
+        <item name="android:popupElevation">8dp</item>
+    </style>
+
+    <style name="RavenousPopupTheme" parent="android:Theme.DeviceDefault">
+        <item name="android:colorBackground">@color/brave_dark_background</item>
+        <item name="android:textColorPrimary">@color/menu_text_dark</item>
+        <item name="android:textColorSecondary">@color/brave_dark_secondary</item>
+        <item name="android:popupMenuStyle">@style/RavenousPopupMenu</item>
+        <item name="android:colorAccent">#FFFF1841</item>
+    </style>
+
+    <style name="Theme.Ravenous" parent="android:Theme.DeviceDefault.Light.NoActionBar" />
+
+    <style name="Theme.Ravenous.BraveDark" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:colorBackground">@color/brave_dark_background</item>
+        <item name="android:textColorPrimary">@color/white</item>
+        <item name="android:textColorSecondary">@color/brave_dark_secondary</item>
+        <item name="android:windowBackground">@color/brave_dark_background</item>
+        <item name="android:colorAccent">#FFFF1841</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorBackgroundFloating">@color/brave_dark_surface</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.Ravenous.BraveDark.Dialog" parent="android:Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:colorBackground">@color/brave_dark_surface</item>
+        <item name="android:textColorPrimary">@color/white</item>
+        <item name="android:textColorSecondary">@color/brave_dark_secondary</item>
+        <item name="android:windowBackground">@drawable/brave_dark_dialog</item>
+        <item name="android:colorAccent">#FFFF1841</item>
+        <item name="android:colorBackgroundFloating">@color/brave_dark_surface</item>
+    </style>
+
+    <style name="TransferPanelAnimation" parent="android:Animation">
+        <item name="android:windowEnterAnimation">@anim/transfer_panel_enter</item>
+        <item name="android:windowExitAnimation">@anim/transfer_panel_exit</item>
+    </style>
+</resources>

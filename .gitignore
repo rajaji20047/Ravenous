@@ -1,0 +1,23 @@
+# Local reverse-engineering scratch files (large extracted .dex / disassembly)
+_analysis/
+
+# Gradle & build outputs
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local configuration & IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing keys
+*.jks
+*.keystore
+keystore.properties

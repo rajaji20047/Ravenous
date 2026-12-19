@@ -1,0 +1,1 @@
+{"manifest_version":2,"name":"Ravenous Magnet Grabber","version":"1.0","browser_specific_settings":{"gecko":{"id":"torrent-grabber@ravenous.browser"}},"permissions":["nativeMessaging","geckoViewAddons","nativeMessagingFromContent"],"content_scripts":[{"matches":["http://*/*","https://*/*"],"js":["scan.js"],"run_at":"document_idle","all_frames":false}]}
