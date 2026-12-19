@@ -600,7 +600,7 @@ class TorrentEngine private constructor(context: Context) {
             resume.trackers = loaded.trackers
             resume.trackerTiers = loaded.trackerTiers
             resume.urlSeeds = loaded.urlSeeds
-            resume.dhtNodes = loaded.dhtNodes
+            resume.setDhtNodes(loaded.dhtNodes)
             return resume
         }
     }

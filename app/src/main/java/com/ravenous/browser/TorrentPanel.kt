@@ -554,5 +554,7 @@ class TorrentPanel(
         Toast.makeText(activity, value, Toast.LENGTH_LONG).show()
     }
 
+    private fun size(bytes: Long): String = Formatter.formatShortFileSize(activity, bytes)
+
     private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
 }

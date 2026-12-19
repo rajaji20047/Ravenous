@@ -302,7 +302,7 @@ class MainActivity : ComponentActivity() {
             onNewTab = { details ->
                 val tab = createTab(currentTab.privateMode)
                 openTabs.add(tab)
-                details.uri?.let { tab.session.loadUri(it) }
+                details.url?.let { tab.session.loadUri(it) }
                 selectTab(openTabs.lastIndex)
                 tab.session
             }
