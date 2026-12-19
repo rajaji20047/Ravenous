@@ -60,7 +60,8 @@ class AdBlockManager(
     private var prompt: AlertDialog? = null
 
     var onChanged: (() -> Unit)? = null
-    var onPopup: (() -> GeckoSession?)? = null
+    var onPopup: ((String?) -> GeckoSession?)? = null
+    var onTogglePopup: ((String?) -> GeckoSession?)? = null
     var onOpenUrl: ((String) -> Unit)? = null
     var onNewTab: ((WebExtension.CreateTabDetails) -> GeckoSession?)? = null
 
@@ -252,9 +253,19 @@ class AdBlockManager(
         val action = addon.action
         val optionsUrl = addon.extension?.metaData?.optionsPageUrl
         when {
-            action != null -> action.click()
             !optionsUrl.isNullOrBlank() -> onOpenUrl?.invoke(optionsUrl)
+            action != null -> action.click()
             else -> Toast.makeText(activity, "This add-on has no settings page", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun openPopup(addon: Addon) {
+        if (!addon.enabled || closed) return
+        val action = addon.action
+        if (action != null) {
+            action.click()
+        } else {
+            open(addon)
         }
     }
 
@@ -262,6 +273,7 @@ class AdBlockManager(
         closed = true
         onChanged = null
         onPopup = null
+        onTogglePopup = null
         onOpenUrl = null
         onNewTab = null
         answer(false)
@@ -288,12 +300,15 @@ class AdBlockManager(
             override fun onOpenPopup(
                 extension: WebExtension,
                 action: WebExtension.Action
-            ): GeckoResult<GeckoSession>? = onPopup?.invoke()?.let { GeckoResult.fromValue(it) }
+            ): GeckoResult<GeckoSession>? = onPopup?.invoke(addon.name)?.let { GeckoResult.fromValue(it) }
 
             override fun onTogglePopup(
                 extension: WebExtension,
                 action: WebExtension.Action
-            ): GeckoResult<GeckoSession>? = onPopup?.invoke()?.let { GeckoResult.fromValue(it) }
+            ): GeckoResult<GeckoSession>? {
+                val handler = onTogglePopup ?: onPopup
+                return handler?.invoke(addon.name)?.let { GeckoResult.fromValue(it) }
+            }
         })
         extension.setTabDelegate(object : WebExtension.TabDelegate {
             override fun onNewTab(
