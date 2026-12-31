@@ -223,6 +223,7 @@ class MainActivity : ComponentActivity() {
     private var linkContextDialog: Dialog? = null
     private var extensionDialog: Dialog? = null
     private var extensionSession: GeckoSession? = null
+    private var lastActiveSession: GeckoSession? = null
     private var magnetGrabber: MagnetGrabber? = null
 
     private val downloadCompleteReceiver = object : BroadcastReceiver() {
@@ -384,7 +385,29 @@ class MainActivity : ComponentActivity() {
                 selectTab(openTabs.lastIndex)
                 tab.session.loadUri(url)
             }
+            onCloseTab = { s ->
+                val idx = openTabs.indexOfFirst { it.session === s }
+                if (idx >= 0) closeTabAt(idx)
+            }
+            onUpdateTab = { s, details ->
+                val idx = openTabs.indexOfFirst { it.session === s }
+                if (idx >= 0) {
+                    val t = openTabs[idx]
+                    val newUrl = details.url
+                    if (!newUrl.isNullOrBlank()) {
+                        t.url = newUrl
+                        t.atHome = false
+                        t.hasPage = true
+                        s.loadUri(newUrl)
+                    }
+                    if (details.active == true) {
+                        dismissAllOverlays()
+                        selectTab(idx)
+                    }
+                }
+            }
         }
+        openTabs.forEach { adBlocker.attachSession(it.session) }
 
         PrivacyOptions.apply(engine, preferences, openTabs.map { it.session })
         selectTab(activeTabIndex.coerceIn(0, openTabs.lastIndex))
@@ -1190,11 +1213,27 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                val respUrl = response.uri
+                val mime = response.headers["content-type"]?.lowercase(Locale.ROOT).orEmpty()
+                if (mime.contains("x-xpinstall") || respUrl.substringBefore('?').endsWith(".xpi", ignoreCase = true)) {
+                    downloadHandler.post {
+                        if (!isFinishing && !isDestroyed && ::adBlocker.isInitialized) {
+                            val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                                .setTitle("Install extension?")
+                                .setMessage("Install add-on from:\n$respUrl")
+                                .setPositiveButton("Install") { _, _ -> adBlocker.installFromUrl(respUrl) }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                            tintAlertDialog(dlg)
+                        }
+                    }
+                    return
+                }
                 if (downloadWorker.isShutdown) return
                 downloadWorker.execute {
                     runCatching {
                         downloads.enqueue(
-                            url = response.uri,
+                            url = respUrl,
                             disposition = response.headers["content-disposition"],
                             mime = response.headers["content-type"]
                         )
@@ -1223,13 +1262,44 @@ class MainActivity : ComponentActivity() {
             session.open(engine)
         }
         magnetGrabber?.attach(session)
+        if (::adBlocker.isInitialized) adBlocker.attachSession(session)
         return tab
+    }
+
+    private fun closeTabAt(idx: Int) {
+        if (idx !in openTabs.indices) return
+        if (openTabs.size == 1) {
+            val tab = openTabs[0]
+            tab.url = ""
+            tab.title = "New tab"
+            tab.atHome = true
+            tab.hasPage = false
+            tab.session.loadUri("about:blank")
+            showHome(true)
+        } else {
+            val removed = openTabs.removeAt(idx)
+            if (::adBlocker.isInitialized) adBlocker.detachSession(removed.session)
+            if (lastActiveSession === removed.session) lastActiveSession = null
+            removed.session.close()
+            when {
+                idx < activeTabIndex -> activeTabIndex--
+                activeTabIndex >= openTabs.size -> activeTabIndex = openTabs.lastIndex
+            }
+            selectTab(activeTabIndex)
+        }
+        saveTabs()
     }
 
     private fun selectTab(index: Int) {
         if (openTabs.isEmpty()) openTabs.add(createTab(false))
         activeTabIndex = index.coerceIn(0, openTabs.lastIndex)
         val tab = openTabs[activeTabIndex]
+        val prev = lastActiveSession
+        if (prev !== tab.session && ::adBlocker.isInitialized) {
+            if (prev != null) adBlocker.setTabActive(prev, false)
+            adBlocker.setTabActive(tab.session, true)
+        }
+        lastActiveSession = tab.session
         browser.releaseSession()
         browser.setSession(tab.session)
         showHome(tab.atHome)
@@ -1429,14 +1499,21 @@ class MainActivity : ComponentActivity() {
             val installed = adBlocker.addons.filter { it.installed }
             if (installed.isEmpty()) {
                 body.addView(TextView(this).apply {
-                    text = "No extensions installed yet.\nInstall uBlock Origin, Dark Reader, Bitwarden and more from Add-ons."
+                    text = "No extensions installed yet.\nBrowse Mozilla Add-ons or pick from recommended extensions."
                     textSize = 14f
                     setTextColor(mutedColor)
                     gravity = Gravity.CENTER
-                    setPadding(dp(12), dp(36), dp(12), dp(20))
+                    setPadding(dp(12), dp(28), dp(12), dp(20))
                 })
                 body.addView(
-                    styledButton("Browse & install add-ons", primary = true) {
+                    styledButton("Browse Mozilla Add-ons", primary = true) {
+                        dlg.dismiss()
+                        loadInput(AdBlockManager.AMO_STORE_URL)
+                    },
+                    LinearLayout.LayoutParams(MATCH, dp(46)).apply { bottomMargin = dp(8) }
+                )
+                body.addView(
+                    styledButton("Manage recommended add-ons", primary = false) {
                         dlg.dismiss()
                         openSettings("addons")
                     },
@@ -1446,79 +1523,25 @@ class MainActivity : ComponentActivity() {
             }
 
             installed.forEach { addon ->
-                val pinned = isExtensionPinned(addon.slug)
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = rounded(panelColor, 14)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                }
-                val topRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-                topRow.addView(TextView(this).apply {
-                    text = addon.name
-                    textSize = 15f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(inkColor)
-                }, LinearLayout.LayoutParams(0, WRAP, 1f))
-                if (pinned && addon.enabled) {
-                    topRow.addView(TextView(this).apply {
-                        text = "Pinned"
-                        textSize = 11f
-                        setTextColor(accentColor)
-                        setTypeface(typeface, Typeface.BOLD)
-                    })
-                }
-                card.addView(topRow)
-                card.addView(TextView(this).apply {
-                    text = adBlocker.state(addon)
-                    textSize = 12f
-                    setTextColor(mutedColor)
-                    setPadding(0, dp(2), 0, dp(10))
-                })
-                val btns = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-                if (addon.enabled && addon.action != null) {
-                    btns.addView(
-                        styledButton("Popup", primary = true) {
-                            dlg.dismiss()
-                            adBlocker.openPopup(addon)
-                        },
-                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
-                    )
-                }
-                if (addon.enabled) {
-                    btns.addView(
-                        styledButton("Settings", primary = false) {
-                            adBlocker.open(addon)
-                        },
-                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
-                    )
-                    btns.addView(
-                        styledButton(if (pinned) "Unpin" else "Pin", primary = pinned) {
-                            toggleExtensionPinned(addon.slug)
-                            toast(if (isExtensionPinned(addon.slug)) "${addon.name} pinned to nav bar" else "${addon.name} unpinned")
-                            renderList()
-                        },
-                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
-                    )
-                }
-                btns.addView(
-                    styledButton(if (addon.enabled) "Off" else "On", primary = !addon.enabled) {
-                        adBlocker.toggle(addon)
-                    },
-                    LinearLayout.LayoutParams(WRAP, dp(36))
+                body.addView(
+                    buildAddonCard(addon, dlg, onRefresh = { renderList() }, compact = true),
+                    LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) }
                 )
-                card.addView(HorizontalScrollView(this).apply {
-                    isHorizontalScrollBarEnabled = false
-                    addView(btns)
-                })
-                body.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
             }
 
+            body.addView(
+                styledButton("Browse Mozilla Add-ons", primary = true) {
+                    dlg.dismiss()
+                    loadInput(AdBlockManager.AMO_STORE_URL)
+                },
+                LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(4); bottomMargin = dp(8) }
+            )
             body.addView(
                 styledButton("Manage all add-ons", primary = false) {
                     dlg.dismiss()
                     openSettings("addons")
                 },
-                LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(4) }
+                LinearLayout.LayoutParams(MATCH, dp(46))
             )
             body.addView(TextView(this).apply {
                 text = "Tip: Long-press the pin icon in the nav bar anytime to open this panel."
@@ -1539,6 +1562,149 @@ class MainActivity : ComponentActivity() {
         applyDialogEdgeToEdge(dlg.window, root)
         dlg.show()
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun buildAddonCard(
+        addon: AdBlockManager.Addon,
+        parentDialog: Dialog,
+        onRefresh: () -> Unit,
+        compact: Boolean
+    ): LinearLayout {
+        val pinned = isExtensionPinned(addon.slug)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(panelColor, 14)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val topRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val iconView = ImageView(this).apply {
+            val bmp = addon.iconBitmap
+            if (bmp != null) {
+                setImageBitmap(bmp)
+            } else {
+                setImageResource(R.drawable.settings_addons)
+                imageTintList = ColorStateList.valueOf(if (addon.enabled) accentColor else mutedColor)
+            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        topRow.addView(iconView, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(12) })
+
+        val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(TextView(this).apply {
+            text = addon.name
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(inkColor)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val badge = addon.badgeText
+        if (badge.isNotEmpty() && addon.enabled) {
+            titleRow.addView(TextView(this).apply {
+                text = badge
+                textSize = 11f
+                setTextColor(onAccentColor(accentColor))
+                background = rounded(accentColor, 8)
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(6) })
+        }
+        if (pinned && addon.enabled) {
+            titleRow.addView(TextView(this).apply {
+                text = "Pinned"
+                textSize = 11f
+                setTextColor(accentColor)
+                setTypeface(typeface, Typeface.BOLD)
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(6) })
+        }
+        textCol.addView(titleRow)
+        val sub = buildString {
+            if (!compact && addon.description.isNotBlank()) {
+                append(addon.description)
+                append('\n')
+            }
+            append(adBlocker.state(addon))
+            if (!compact && addon.creator.isNotBlank()) {
+                append(" · ")
+                append(addon.creator)
+            }
+        }
+        textCol.addView(TextView(this).apply {
+            text = sub
+            textSize = 12f
+            setTextColor(mutedColor)
+        })
+        topRow.addView(textCol, LinearLayout.LayoutParams(0, WRAP, 1f))
+        card.addView(topRow)
+
+        val btns = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        if (!addon.installed) {
+            btns.addView(
+                styledButton("Add", primary = true) { adBlocker.install(addon) },
+                LinearLayout.LayoutParams(WRAP, dp(36))
+            )
+        } else {
+            if (addon.enabled && addon.activeAction != null) {
+                btns.addView(
+                    styledButton("Popup", primary = true) {
+                        parentDialog.dismiss()
+                        adBlocker.openPopup(addon)
+                    },
+                    LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+                )
+            }
+            if (addon.enabled) {
+                btns.addView(
+                    styledButton("Settings", primary = false) {
+                        adBlocker.open(addon)
+                    },
+                    LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+                )
+                btns.addView(
+                    styledButton(if (pinned) "Unpin" else "Pin", primary = pinned) {
+                        toggleExtensionPinned(addon.slug)
+                        toast(if (isExtensionPinned(addon.slug)) "${addon.name} pinned to nav bar" else "${addon.name} unpinned")
+                        onRefresh()
+                    },
+                    LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+                )
+            }
+            btns.addView(
+                styledButton(if (addon.allowedInPrivate) "Private ✓" else "Private", primary = addon.allowedInPrivate) {
+                    adBlocker.setPrivateBrowsing(addon, !addon.allowedInPrivate)
+                },
+                LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+            )
+            btns.addView(
+                styledButton(if (addon.enabled) "Off" else "On", primary = !addon.enabled) {
+                    adBlocker.toggle(addon)
+                },
+                LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+            )
+            btns.addView(
+                styledButton("Remove", primary = false) {
+                    val confirm = AlertDialog.Builder(this, dialogTheme())
+                        .setTitle("Remove ${addon.name}?")
+                        .setMessage("This will uninstall the extension and clear its local settings.")
+                        .setPositiveButton("Remove") { _, _ ->
+                            if (isExtensionPinned(addon.slug)) toggleExtensionPinned(addon.slug)
+                            adBlocker.uninstall(addon)
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                    tintAlertDialog(confirm)
+                },
+                LinearLayout.LayoutParams(WRAP, dp(36))
+            )
+        }
+        card.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(btns)
+        })
+        return card
     }
 
     private fun openSettings(page: String) {
@@ -1610,70 +1776,25 @@ class MainActivity : ComponentActivity() {
         fun renderAddons() {
             body.removeAllViews()
             adBlocker.addons.forEach { addon ->
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = rounded(panelColor, 14)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                }
-                card.addView(TextView(this).apply {
-                    text = addon.name; textSize = 15f; setTextColor(inkColor)
-                    setTypeface(typeface, Typeface.BOLD)
-                })
-                card.addView(TextView(this).apply {
-                    text = "${addon.description}\n${adBlocker.state(addon)}"
-                    textSize = 12f; setTextColor(mutedColor)
-                    setPadding(0, dp(2), 0, dp(10))
-                })
-                val btns = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-                if (!addon.installed) {
-                    btns.addView(
-                        styledButton("Add", primary = true) { adBlocker.install(addon) },
-                        LinearLayout.LayoutParams(WRAP, dp(38))
-                    )
-                } else {
-                    val pinned = isExtensionPinned(addon.slug)
-                    btns.addView(
-                        styledButton(if (addon.enabled) "Disable" else "Enable", primary = !addon.enabled) {
-                            adBlocker.toggle(addon)
-                        },
-                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
-                    )
-                    if (addon.enabled && addon.action != null) {
-                        btns.addView(
-                            styledButton("Popup", primary = false) {
-                                dlg.dismiss()
-                                adBlocker.openPopup(addon)
-                            },
-                            LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
-                        )
-                    }
-                    btns.addView(
-                        styledButton("Settings", primary = false) {
-                            adBlocker.open(addon)
-                        },
-                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
-                    )
-                    if (addon.enabled) {
-                        btns.addView(
-                            styledButton(if (pinned) "Pinned" else "Pin", primary = pinned) {
-                                toggleExtensionPinned(addon.slug)
-                                toast(if (isExtensionPinned(addon.slug)) "${addon.name} pinned to nav bar" else "${addon.name} unpinned")
-                                renderAddons()
-                            },
-                            LinearLayout.LayoutParams(WRAP, dp(36))
-                        )
-                    }
-                }
-                val btnScroll = HorizontalScrollView(this).apply {
-                    isHorizontalScrollBarEnabled = false
-                    addView(btns)
-                }
-                card.addView(btnScroll)
-                body.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
+                body.addView(
+                    buildAddonCard(addon, dlg, onRefresh = { renderAddons() }, compact = false),
+                    LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) }
+                )
             }
             body.addView(
-                styledButton("Install from Mozilla Add-ons", primary = false) { showExtensionDownload() },
-                LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(4) }
+                styledButton("Browse Mozilla Add-ons", primary = true) {
+                    dlg.dismiss()
+                    loadInput(AdBlockManager.AMO_STORE_URL)
+                },
+                LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(4); bottomMargin = dp(8) }
+            )
+            body.addView(
+                styledButton("Install from link, .xpi URL, or ID", primary = false) { showExtensionDownload() },
+                LinearLayout.LayoutParams(MATCH, dp(46)).apply { bottomMargin = dp(8) }
+            )
+            body.addView(
+                styledButton("Refresh installed add-ons", primary = false) { adBlocker.refresh() },
+                LinearLayout.LayoutParams(MATCH, dp(46))
             )
         }
 
@@ -2403,7 +2524,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showExtensionDownload() {
         val input = EditText(this).apply {
-            hint = "addons.mozilla.org link or slug"
+            hint = "addons.mozilla.org link, .xpi URL, or slug"
             setTextColor(inkColor)
             setHintTextColor(mutedColor)
             isSingleLine = true
