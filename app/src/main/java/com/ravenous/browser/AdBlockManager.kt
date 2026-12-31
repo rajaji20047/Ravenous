@@ -199,7 +199,8 @@ class AdBlockManager(
         val trimmed = input.trim()
         val slug = if (trimmed.startsWith("https://")) {
             val uri = Uri.parse(trimmed)
-            if (uri.host != "addons.mozilla.org") return "Use a link from addons.mozilla.org."
+            val host = uri.host?.lowercase()?.removePrefix("www.")
+            if (host != "addons.mozilla.org") return "Use a link from addons.mozilla.org."
             val segments = uri.pathSegments
             val idx = segments.indexOf("addon")
             if (idx >= 0) segments.getOrNull(idx + 1) else null

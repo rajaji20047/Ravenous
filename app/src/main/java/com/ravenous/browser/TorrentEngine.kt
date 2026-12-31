@@ -457,8 +457,10 @@ class TorrentEngine private constructor(context: Context) {
         applyNetworkPolicy()
         for (item in records.values.toList()) {
             var handle = handles[item.id]?.takeIf { it.isValid }
-            if (handle == null) {
-                handle = session.find(Sha1Hash.parseHex(item.hash))?.takeIf { it.isValid }
+            if (handle == null && item.hash.length == 40) {
+                handle = runCatching { session.find(Sha1Hash.parseHex(item.hash)) }
+                    .getOrNull()
+                    ?.takeIf { it.isValid }
                 if (handle != null) {
                     handles[item.id] = handle
                 }

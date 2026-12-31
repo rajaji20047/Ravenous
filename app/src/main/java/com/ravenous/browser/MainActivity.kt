@@ -79,6 +79,7 @@ import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 import java.io.File
 import java.io.FileOutputStream
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
         var atHome: Boolean = true,
         var hasPage: Boolean = false,
         var loading: Boolean = false,
+        var progress: Int = 0,
         var canBack: Boolean = false,
         var canForward: Boolean = false,
         var mediaFullscreen: Boolean = false,
@@ -166,6 +168,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var siteInfoButton: ImageButton
     private lateinit var qrButton: ImageButton
     private lateinit var homeToolbarButton: ImageButton
+    private lateinit var extensionsToolbarButton: ImageButton
     private lateinit var menuToolbarButton: TextView
     private lateinit var pageSpinner: ProgressBar
     private lateinit var engineSelector: TextView
@@ -194,10 +197,28 @@ class MainActivity : ComponentActivity() {
     private var settingsPage = "main"
     private var bottomSystemInset = 0
     private var activeExtensionTitle: String? = null
+    private var pendingFilePrompt: ((List<Uri>?) -> Unit)? = null
+
+    private val singleFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val cb = pendingFilePrompt
+        pendingFilePrompt = null
+        cb?.invoke(if (uri != null) listOf(uri) else null)
+    }
+
+    private val multiFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val cb = pendingFilePrompt
+        pendingFilePrompt = null
+        cb?.invoke(if (uris.isNotEmpty()) uris else null)
+    }
 
     private var settingsDialog: Dialog? = null
     private var tabsDialog: Dialog? = null
     private var downloadsDialog: ComponentDialog? = null
+    private var extensionsDialog: Dialog? = null
     private var torrentsDialog: ComponentDialog? = null
     private var linkContextDialog: Dialog? = null
     private var extensionDialog: Dialog? = null
@@ -329,6 +350,7 @@ class MainActivity : ComponentActivity() {
         restoringTabs = false
 
         adBlocker = AdBlockManager(this, engine).apply {
+            onChanged = { updateExtensionPinIcon() }
             onPopup = { title -> openExtensionPopup(title) }
             onTogglePopup = { title ->
                 val current = extensionDialog
@@ -419,12 +441,15 @@ class MainActivity : ComponentActivity() {
         extensionDialog?.dismiss()
         extensionSession?.close()
         settingsDialog?.dismiss()
+        extensionsDialog?.dismiss()
         tabsDialog?.dismiss()
         magnetGrabber?.close()
         if (::adBlocker.isInitialized) {
             adBlocker.onChanged = null
             adBlocker.close()
         }
+        pendingFilePrompt?.invoke(null)
+        pendingFilePrompt = null
         if (::browser.isInitialized) browser.releaseSession()
         openTabs.forEach { it.session.close() }
         super.onDestroy()
@@ -433,6 +458,7 @@ class MainActivity : ComponentActivity() {
     private fun dismissAllOverlays() {
         runCatching { extensionDialog?.dismiss() }
         runCatching { settingsDialog?.dismiss() }
+        runCatching { extensionsDialog?.dismiss() }
         runCatching { tabsDialog?.dismiss() }
         runCatching { downloadsDialog?.dismiss() }
         runCatching { torrentsDialog?.dismiss() }
@@ -683,6 +709,19 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { toggleBookmark() }
         }
         homeToolbarButton = toolbarIcon(R.drawable.toolbar_home, "Home") { showHome(true) }
+        extensionsToolbarButton = toolbarIcon(R.drawable.settings_addons, "Pinned extension") {
+            val pinned = pinnedAddon()
+            if (pinned != null && pinned.enabled) {
+                adBlocker.openPopup(pinned)
+            } else {
+                showExtensionsSheet()
+            }
+        }.apply {
+            setOnLongClickListener {
+                showExtensionsSheet()
+                true
+            }
+        }
         tabCounter = tabCountControl("Open tabs") { showTabs() }
         menuToolbarButton = TextView(this).apply {
             text = "⋮"
@@ -697,9 +736,42 @@ class MainActivity : ComponentActivity() {
         bar.addView(forward, LinearLayout.LayoutParams(0, dp(44), 1f))
         bar.addView(homeToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         bar.addView(bookmarkButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        bar.addView(extensionsToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         bar.addView(tabCounter, LinearLayout.LayoutParams(0, dp(44), 1f))
         bar.addView(menuToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         return bar
+    }
+
+    private fun pinnedExtensionSlugs(): MutableSet<String> =
+        (preferences.getStringSet("pinned_extensions", emptySet()) ?: emptySet()).toMutableSet()
+
+    private fun isExtensionPinned(slug: String): Boolean =
+        pinnedExtensionSlugs().contains(slug)
+
+    private fun toggleExtensionPinned(slug: String) {
+        val set = pinnedExtensionSlugs()
+        if (!set.remove(slug)) {
+            set.clear()
+            set.add(slug)
+        }
+        preferences.edit().putStringSet("pinned_extensions", set).apply()
+        updateExtensionPinIcon()
+    }
+
+    private fun pinnedAddon(): AdBlockManager.Addon? {
+        if (!::adBlocker.isInitialized) return null
+        val slugs = pinnedExtensionSlugs()
+        return adBlocker.addons.firstOrNull { it.slug in slugs && it.installed }
+            ?: adBlocker.addons.firstOrNull { it.installed && it.enabled }
+    }
+
+    private fun updateExtensionPinIcon() {
+        if (!::extensionsToolbarButton.isInitialized) return
+        val pinned = pinnedAddon()
+        val hasPinned = pinned != null && pinned.slug in pinnedExtensionSlugs() && pinned.enabled
+        extensionsToolbarButton.contentDescription = pinned?.name?.let { "Open $it" } ?: "Extensions"
+        extensionsToolbarButton.imageTintList = ColorStateList.valueOf(if (hasPinned) accentColor else inkColor)
+        extensionsToolbarButton.alpha = if (pinned != null && pinned.enabled) 1f else 0.72f
     }
 
     private fun createHome(): FrameLayout {
@@ -774,6 +846,9 @@ class MainActivity : ComponentActivity() {
 
         val voiceBtn = toolbarIcon(R.drawable.home_voice_search, "Voice search") {
             startHomeVoiceSearch()
+        }.apply {
+            // Home search pill always uses a dark translucent background over the wallpaper
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
         }
         searchBox.addView(voiceBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
         content.addView(searchBox, LinearLayout.LayoutParams(MATCH, dp(52)).apply { bottomMargin = dp(24) })
@@ -970,10 +1045,13 @@ class MainActivity : ComponentActivity() {
             ) {
                 if (!url.isNullOrBlank() && url != "about:blank") {
                     val wasHome = tab.atHome
+                    val changedUrl = tab.url != url
                     tab.url = url
                     tab.atHome = false
                     tab.hasPage = true
-                    if (!tab.privateMode) recordHistory(tab.title, url)
+                    if (!restoringTabs && !tab.privateMode) {
+                        recordHistory(if (changedUrl) "" else tab.title, url)
+                    }
                     if (tab === currentTab && wasHome) showHome(false)
                 }
                 if (tab === currentTab) {
@@ -997,16 +1075,42 @@ class MainActivity : ComponentActivity() {
                 selectTab(openTabs.lastIndex)
                 return GeckoResult.fromValue(created.session)
             }
+
+            override fun onLoadError(
+                session: GeckoSession,
+                uri: String?,
+                error: WebRequestError
+            ): GeckoResult<String>? {
+                val safeUrl = (uri ?: tab.url).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                val bg = if (isLightTheme) "#FAFBFD" else "#121217"
+                val fg = if (isLightTheme) "#161B23" else "#FFFFFF"
+                val muted = if (isLightTheme) "#525966" else "#B8B8C2"
+                val accent = String.format("#%06X", 0xFFFFFF and accentColor)
+                val html = """
+                    <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+                    <style>body{margin:0;padding:32px 24px;font-family:sans-serif;background:$bg;color:$fg;}
+                    h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:$muted;line-height:1.5;word-break:break-word}
+                    a{display:inline-block;margin-top:16px;padding:10px 18px;border-radius:10px;background:$accent;color:#fff;text-decoration:none;font-weight:600}</style>
+                    </head><body><h1>Couldn’t load this page</h1>
+                    <p>$safeUrl</p>
+                    <p>Check your connection or the address and try again. (Error ${error.code})</p>
+                    <a href="$safeUrl">Try again</a></body></html>
+                """.trimIndent()
+                val encoded = Uri.encode(html)
+                return GeckoResult.fromValue("data:text/html;charset=utf-8,$encoded")
+            }
         }
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 tab.loading = true
+                tab.progress = 10
                 if (tab === currentTab) updateLoadingIndicator()
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.loading = false
+                tab.progress = 100
                 if (tab === currentTab) {
                     browser.pageStopped()
                     updateLoadingIndicator()
@@ -1014,6 +1118,7 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onProgressChange(session: GeckoSession, progress: Int) {
+                tab.progress = progress
                 if (tab === currentTab) pageSpinner.progress = progress
             }
 
@@ -1028,8 +1133,32 @@ class MainActivity : ComponentActivity() {
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
-                if (!title.isNullOrBlank()) tab.title = title
-                saveTabs()
+                if (!title.isNullOrBlank()) {
+                    tab.title = title
+                    if (!restoringTabs && !tab.privateMode && tab.url.isNotBlank()) {
+                        updateHistoryTitle(tab.url, title)
+                    }
+                    saveTabs()
+                }
+            }
+
+            override fun onCrash(session: GeckoSession) {
+                if (isFinishing || isDestroyed) return
+                toast("Tab crashed — reloading")
+                runCatching {
+                    session.open(engine)
+                    if (tab.url.isNotBlank() && !tab.atHome) session.loadUri(tab.url)
+                }
+            }
+
+            override fun onKill(session: GeckoSession) {
+                if (isFinishing || isDestroyed) return
+                if (tab === currentTab && tab.url.isNotBlank() && !tab.atHome) {
+                    runCatching {
+                        session.open(engine)
+                        session.loadUri(tab.url)
+                    }
+                }
             }
 
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
@@ -1086,6 +1215,9 @@ class MainActivity : ComponentActivity() {
                 showLinkContextMenu(link, element.title ?: "", element.srcUri ?: "", element.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE)
             }
         }
+
+        session.permissionDelegate = createPermissionDelegate()
+        session.promptDelegate = createPromptDelegate()
 
         if (openSession) {
             session.open(engine)
@@ -1218,6 +1350,12 @@ class MainActivity : ComponentActivity() {
         entry("Reload", R.drawable.menu_reload) {
             if (currentTab.atHome) refreshHomeShortcuts() else currentTab.session.reload()
         }
+        val enabledExtCount = if (::adBlocker.isInitialized) adBlocker.addons.count { it.enabled } else 0
+        entry(
+            if (enabledExtCount > 0) "Extensions ($enabledExtCount)" else "Extensions",
+            R.drawable.settings_addons,
+            active = enabledExtCount > 0
+        ) { showExtensionsSheet() }
         entry("Settings", R.drawable.settings_general) { openSettings("main") }
         entry("Make default browser", R.drawable.menu_default) {
             runCatching { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
@@ -1240,6 +1378,169 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun showExtensionsSheet() {
+        if (!::adBlocker.isInitialized || isFinishing || isDestroyed) return
+        extensionsDialog?.dismiss()
+        val dlg = Dialog(
+            this,
+            if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark
+        )
+        extensionsDialog = dlg
+        val prevOnChanged = adBlocker.onChanged
+        dlg.setOnDismissListener {
+            if (extensionsDialog === dlg) extensionsDialog = null
+            adBlocker.onChanged = prevOnChanged
+            updateExtensionPinIcon()
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(surfaceColor)
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        header.addView(TextView(this).apply {
+            text = "Extensions"
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(inkColor)
+        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { gravity = Gravity.CENTER_VERTICAL })
+        header.addView(iconHeaderButton("✕", 18f, "Close") {
+            dlg.dismiss()
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(header)
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(24))
+        }
+        val scroll = ScrollView(this).apply {
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        fun renderList() {
+            body.removeAllViews()
+            val installed = adBlocker.addons.filter { it.installed }
+            if (installed.isEmpty()) {
+                body.addView(TextView(this).apply {
+                    text = "No extensions installed yet.\nInstall uBlock Origin, Dark Reader, Bitwarden and more from Add-ons."
+                    textSize = 14f
+                    setTextColor(mutedColor)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(36), dp(12), dp(20))
+                })
+                body.addView(
+                    styledButton("Browse & install add-ons", primary = true) {
+                        dlg.dismiss()
+                        openSettings("addons")
+                    },
+                    LinearLayout.LayoutParams(MATCH, dp(46))
+                )
+                return
+            }
+
+            installed.forEach { addon ->
+                val pinned = isExtensionPinned(addon.slug)
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = rounded(panelColor, 14)
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                }
+                val topRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                topRow.addView(TextView(this).apply {
+                    text = addon.name
+                    textSize = 15f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(inkColor)
+                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                if (pinned && addon.enabled) {
+                    topRow.addView(TextView(this).apply {
+                        text = "Pinned"
+                        textSize = 11f
+                        setTextColor(accentColor)
+                        setTypeface(typeface, Typeface.BOLD)
+                    })
+                }
+                card.addView(topRow)
+                card.addView(TextView(this).apply {
+                    text = adBlocker.state(addon)
+                    textSize = 12f
+                    setTextColor(mutedColor)
+                    setPadding(0, dp(2), 0, dp(10))
+                })
+                val btns = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                if (addon.enabled && addon.action != null) {
+                    btns.addView(
+                        styledButton("Popup", primary = true) {
+                            dlg.dismiss()
+                            adBlocker.openPopup(addon)
+                        },
+                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+                    )
+                }
+                if (addon.enabled) {
+                    btns.addView(
+                        styledButton("Settings", primary = false) {
+                            adBlocker.open(addon)
+                        },
+                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+                    )
+                    btns.addView(
+                        styledButton(if (pinned) "Unpin" else "Pin", primary = pinned) {
+                            toggleExtensionPinned(addon.slug)
+                            toast(if (isExtensionPinned(addon.slug)) "${addon.name} pinned to nav bar" else "${addon.name} unpinned")
+                            renderList()
+                        },
+                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
+                    )
+                }
+                btns.addView(
+                    styledButton(if (addon.enabled) "Off" else "On", primary = !addon.enabled) {
+                        adBlocker.toggle(addon)
+                    },
+                    LinearLayout.LayoutParams(WRAP, dp(36))
+                )
+                card.addView(HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(btns)
+                })
+                body.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
+            }
+
+            body.addView(
+                styledButton("Manage all add-ons", primary = false) {
+                    dlg.dismiss()
+                    openSettings("addons")
+                },
+                LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(4) }
+            )
+            body.addView(TextView(this).apply {
+                text = "Tip: Long-press the pin icon in the nav bar anytime to open this panel."
+                textSize = 12f
+                setTextColor(mutedColor)
+                setPadding(dp(4), dp(12), dp(4), 0)
+            })
+        }
+
+        adBlocker.onChanged = {
+            updateExtensionPinIcon()
+            if (!isFinishing && !isDestroyed && extensionsDialog === dlg && dlg.isShowing) {
+                renderList()
+            }
+        }
+        renderList()
+        dlg.setContentView(root)
+        applyDialogEdgeToEdge(dlg.window, root)
+        dlg.show()
+        ViewCompat.requestApplyInsets(root)
+    }
+
     private fun openSettings(page: String) {
         settingsPage = page
         val titles = mapOf(
@@ -1258,9 +1559,13 @@ class MainActivity : ComponentActivity() {
         }
         val dlg = Dialog(this, if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark)
         settingsDialog = dlg
+        val prevOnChanged = if (::adBlocker.isInitialized) adBlocker.onChanged else null
         dlg.setOnDismissListener {
             if (settingsDialog === dlg) settingsDialog = null
-            if (page == "addons") adBlocker.onChanged = null
+            if (page == "addons" && ::adBlocker.isInitialized) {
+                adBlocker.onChanged = prevOnChanged
+                updateExtensionPinIcon()
+            }
         }
         dlg.setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && page != "main") {
@@ -1326,11 +1631,12 @@ class MainActivity : ComponentActivity() {
                         LinearLayout.LayoutParams(WRAP, dp(38))
                     )
                 } else {
+                    val pinned = isExtensionPinned(addon.slug)
                     btns.addView(
                         styledButton(if (addon.enabled) "Disable" else "Enable", primary = !addon.enabled) {
                             adBlocker.toggle(addon)
                         },
-                        LinearLayout.LayoutParams(WRAP, dp(38)).apply { rightMargin = dp(8) }
+                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
                     )
                     if (addon.enabled && addon.action != null) {
                         btns.addView(
@@ -1338,17 +1644,31 @@ class MainActivity : ComponentActivity() {
                                 dlg.dismiss()
                                 adBlocker.openPopup(addon)
                             },
-                            LinearLayout.LayoutParams(WRAP, dp(38)).apply { rightMargin = dp(8) }
+                            LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
                         )
                     }
                     btns.addView(
                         styledButton("Settings", primary = false) {
                             adBlocker.open(addon)
                         },
-                        LinearLayout.LayoutParams(WRAP, dp(38))
+                        LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
                     )
+                    if (addon.enabled) {
+                        btns.addView(
+                            styledButton(if (pinned) "Pinned" else "Pin", primary = pinned) {
+                                toggleExtensionPinned(addon.slug)
+                                toast(if (isExtensionPinned(addon.slug)) "${addon.name} pinned to nav bar" else "${addon.name} unpinned")
+                                renderAddons()
+                            },
+                            LinearLayout.LayoutParams(WRAP, dp(36))
+                        )
+                    }
                 }
-                card.addView(btns)
+                val btnScroll = HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(btns)
+                }
+                card.addView(btnScroll)
                 body.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
             }
             body.addView(
@@ -1554,6 +1874,7 @@ class MainActivity : ComponentActivity() {
             }
             "addons" -> {
                 adBlocker.onChanged = {
+                    updateExtensionPinIcon()
                     if (!isFinishing && !isDestroyed && settingsDialog === dlg && dlg.isShowing) {
                         renderAddons()
                     }
@@ -1926,12 +2247,23 @@ class MainActivity : ComponentActivity() {
                         dlg.dismiss()
                     }
                 }
-                card.addView(TextView(this).apply {
+                val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                textCol.addView(TextView(this).apply {
                     text = if (tab.privateMode) "Private · ${tab.title}" else tab.title
                     setTextColor(cardFg)
                     textSize = 15f
+                    setTypeface(typeface, if (isActive) Typeface.BOLD else Typeface.NORMAL)
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                })
+                if (tab.url.isNotBlank() && !tab.atHome) {
+                    textCol.addView(TextView(this).apply {
+                        text = tab.url
+                        setTextColor(ColorUtils.setAlphaComponent(cardFg, 185))
+                        textSize = 11f
+                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    })
+                }
+                card.addView(textCol, LinearLayout.LayoutParams(0, WRAP, 1f))
                 card.addView(Button(this).apply {
                     text = "✕"; setTextColor(cardFg); background = null
                     setOnClickListener {
@@ -2033,7 +2365,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun recordHistory(title: String, url: String) {
-        if (url.isBlank() || url == "about:blank") return
+        if (url.isBlank() || url == "about:blank" || url.startsWith("data:")) return
         val arr = runCatching { JSONArray(preferences.getString("browser_history", "[]")) }.getOrElse { JSONArray() }
         val next = JSONArray()
         next.put(JSONObject().put("title", title.ifBlank { url }).put("url", url).put("time", System.currentTimeMillis()))
@@ -2045,15 +2377,28 @@ class MainActivity : ComponentActivity() {
         preferences.edit().putString("browser_history", next.toString()).apply()
     }
 
+    private fun updateHistoryTitle(url: String, title: String) {
+        val arr = runCatching { JSONArray(preferences.getString("browser_history", "[]")) }.getOrElse { return }
+        for (i in 0 until minOf(arr.length(), 10)) {
+            val obj = arr.getJSONObject(i)
+            if (obj.optString("url") == url && obj.optString("title") != title) {
+                obj.put("title", title)
+                preferences.edit().putString("browser_history", arr.toString()).apply()
+                return
+            }
+        }
+    }
+
     private fun showEngineSelector(anchor: View) {
         val names = searchEngines.keys.toTypedArray()
-        AlertDialog.Builder(this, dialogTheme())
+        val dlg = AlertDialog.Builder(this, dialogTheme())
             .setTitle("Search engine")
             .setItems(names) { _, idx ->
                 preferences.edit().putString("home_search_engine", names[idx]).apply()
                 updateEngineSelector()
             }
             .show()
+        tintAlertDialog(dlg)
     }
 
     private fun showExtensionDownload() {
@@ -2097,6 +2442,7 @@ class MainActivity : ComponentActivity() {
                 .build()
         )
         var currentUrl = ""
+        var popupCanBack = false
         val popupTitle = TextView(this).apply {
             text = title?.ifBlank { "Extension" } ?: "Extension"
             textSize = 17f
@@ -2149,6 +2495,10 @@ class MainActivity : ComponentActivity() {
         root.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(s: GeckoSession, canGoBack: Boolean) {
+                popupCanBack = canGoBack
+            }
+
             override fun onLoadRequest(
                 s: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest
@@ -2224,12 +2574,20 @@ class MainActivity : ComponentActivity() {
         }
 
         // ActionDelegate.onOpenPopup REQUIRES an OPEN GeckoSession
+        session.permissionDelegate = createPermissionDelegate()
+        session.promptDelegate = createPromptDelegate()
         session.open(engine)
         view.setSession(session)
         extensionSession = session
         extensionDialog = dlg
         activeExtensionTitle = title
 
+        dlg.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && popupCanBack) {
+                session.goBack()
+                true
+            } else false
+        }
         dlg.setOnDismissListener {
             runCatching { view.releaseSession() }
             runCatching { session.close() }
@@ -2272,10 +2630,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSiteInfo() {
+        val url = currentTab.url
         val sec = currentTab.security
-        val msg = if (sec?.isSecure == true) "Secure connection (HTTPS)" else "Connection is not encrypted"
+        val msg = when {
+            currentTab.atHome || url.isBlank() -> "New tab home page"
+            url.startsWith("moz-extension://", ignoreCase = true) -> "Browser extension page"
+            url.startsWith("data:", ignoreCase = true) -> "Local error page"
+            sec?.isSecure == true -> "Secure connection (HTTPS)"
+            else -> "Connection is not encrypted (HTTP)"
+        }
         val dlg = AlertDialog.Builder(this, dialogTheme())
-            .setTitle(currentTab.url.ifBlank { "Ravenous" })
+            .setTitle(url.ifBlank { "Ravenous" })
             .setMessage(msg)
             .setNegativeButton("Close", null)
             .show()
@@ -2285,12 +2650,13 @@ class MainActivity : ComponentActivity() {
     private fun showLinkContextMenu(url: String, title: String, src: String, isImage: Boolean) {
         val actions = mutableListOf("Open link", "Open in new tab", "Copy link", "Share link", "Download link")
         if (isImage) actions.add("Download image")
-        AlertDialog.Builder(this, dialogTheme())
+        val dlg = AlertDialog.Builder(this, dialogTheme())
             .setTitle(title.ifBlank { url })
             .setItems(actions.toTypedArray()) { _, idx ->
                 when (actions[idx]) {
                     "Open link" -> loadInput(url)
                     "Open in new tab" -> {
+                        dismissAllOverlays()
                         val t = createTab(currentTab.privateMode).apply {
                             this.url = url
                             atHome = false
@@ -2307,26 +2673,35 @@ class MainActivity : ComponentActivity() {
                     }
                     "Share link" -> shareUrl(url, title)
                     "Download link", "Download image" -> {
-                        downloadWorker.execute {
-                            runCatching { downloads.enqueue(if (isImage && src.isNotBlank()) src else url) }
+                        if (!downloadWorker.isShutdown) {
+                            downloadWorker.execute {
+                                runCatching { downloads.enqueue(if (isImage && src.isNotBlank()) src else url) }
+                                    .onSuccess { downloadHandler.post { toast("Download started") } }
+                                    .onFailure { downloadHandler.post { toast(it.message ?: "Download failed") } }
+                            }
                         }
                     }
                 }
             }
             .show()
+        linkContextDialog = dlg
+        dlg.setOnDismissListener { if (linkContextDialog === dlg) linkContextDialog = null }
+        tintAlertDialog(dlg)
     }
 
     private fun shareUrl(url: String, title: String) {
         if (url.isBlank()) return
-        startActivity(
-            Intent.createChooser(
-                Intent(Intent.ACTION_SEND)
-                    .setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, title)
-                    .putExtra(Intent.EXTRA_TEXT, url),
-                "Share"
+        runCatching {
+            startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, title)
+                        .putExtra(Intent.EXTRA_TEXT, url),
+                    "Share"
+                )
             )
-        )
+        }.onFailure { toast("No app available to share") }
     }
 
     private fun restoreTabs() {
@@ -2406,6 +2781,7 @@ class MainActivity : ComponentActivity() {
             }
         )
         updateBookmarkButton()
+        updateExtensionPinIcon()
 
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -2460,10 +2836,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateLoadingIndicator() {
+        pageSpinner.progress = currentTab.progress
         pageSpinner.visibility = if (currentTab.loading) View.VISIBLE else View.GONE
     }
 
     private fun updateSiteControls() {
+        val url = currentTab.url
+        val tint = when {
+            currentTab.atHome -> inkColor
+            url.startsWith("moz-extension://", ignoreCase = true) -> accentColor
+            currentTab.security?.isSecure == true -> Color.rgb(0, 185, 92)
+            else -> inkColor
+        }
+        siteInfoButton.imageTintList = ColorStateList.valueOf(tint)
         siteInfoButton.alpha = if (currentTab.atHome) 0.5f else 1f
     }
 
@@ -2500,7 +2885,13 @@ class MainActivity : ComponentActivity() {
             addressSuggestions.visibility = View.GONE
             return
         }
-        results.forEach { (url, title) ->
+        results.entries.forEachIndexed { idx, (url, title) ->
+            if (idx > 0) {
+                addressSuggestions.addView(
+                    View(this).apply { setBackgroundColor(dividerColor) },
+                    LinearLayout.LayoutParams(MATCH, 1)
+                )
+            }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(10), dp(16), dp(10))
@@ -2563,6 +2954,245 @@ class MainActivity : ComponentActivity() {
     private fun hideBookmarkNotice() {
         bookmarkNotice?.visibility = View.GONE
     }
+
+    private fun createPermissionDelegate(): GeckoSession.PermissionDelegate =
+        object : GeckoSession.PermissionDelegate {
+            override fun onContentPermissionRequest(
+                session: GeckoSession,
+                perm: GeckoSession.PermissionDelegate.ContentPermission
+            ): GeckoResult<Int> {
+                if (perm.permission == GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS) {
+                    return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                }
+                if (isFinishing || isDestroyed) {
+                    return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                }
+                val result = GeckoResult<Int>()
+                val label = when (perm.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> "location"
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> "notifications"
+                    GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> "persistent storage"
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE,
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> "autoplay media"
+                    else -> "site permission"
+                }
+                val host = runCatching { Uri.parse(perm.uri).host }.getOrNull().orEmpty().ifBlank { perm.uri }
+                val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                    .setTitle("Allow $label?")
+                    .setMessage("$host is asking to use $label.")
+                    .setPositiveButton("Allow") { _, _ ->
+                        result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                    }
+                    .setNegativeButton("Block") { _, _ ->
+                        result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                    }
+                    .setOnCancelListener {
+                        result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                    }
+                    .show()
+                tintAlertDialog(dlg)
+                return result
+            }
+        }
+
+    private fun createPromptDelegate(): GeckoSession.PromptDelegate =
+        object : GeckoSession.PromptDelegate {
+            override fun onAlertPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.AlertPrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                    .setTitle(prompt.title?.ifBlank { null } ?: "Alert")
+                    .setMessage(prompt.message ?: "")
+                    .setPositiveButton("OK") { _, _ -> result.complete(prompt.dismiss()) }
+                    .setOnCancelListener { result.complete(prompt.dismiss()) }
+                    .show()
+                tintAlertDialog(dlg)
+                return result
+            }
+
+            override fun onButtonPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.ButtonPrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                    .setTitle(prompt.title?.ifBlank { null } ?: "Confirm")
+                    .setMessage(prompt.message ?: "")
+                    .setPositiveButton("OK") { _, _ ->
+                        result.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE))
+                    }
+                    .setNegativeButton("Cancel") { _, _ ->
+                        result.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE))
+                    }
+                    .setOnCancelListener { result.complete(prompt.dismiss()) }
+                    .show()
+                tintAlertDialog(dlg)
+                return result
+            }
+
+            override fun onTextPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.TextPrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val input = EditText(this@MainActivity).apply {
+                    setText(prompt.defaultValue ?: "")
+                    setTextColor(inkColor)
+                    setHintTextColor(mutedColor)
+                }
+                val box = FrameLayout(this@MainActivity).apply {
+                    setPadding(dp(20), dp(12), dp(20), dp(4))
+                    addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+                }
+                val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                    .setTitle(prompt.title?.ifBlank { null } ?: "Input")
+                    .setMessage(prompt.message)
+                    .setView(box)
+                    .setPositiveButton("OK") { _, _ -> result.complete(prompt.confirm(input.text.toString())) }
+                    .setNegativeButton("Cancel") { _, _ -> result.complete(prompt.dismiss()) }
+                    .setOnCancelListener { result.complete(prompt.dismiss()) }
+                    .show()
+                tintAlertDialog(dlg)
+                return result
+            }
+
+            override fun onChoicePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.ChoicePrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val items = prompt.choices
+                val labels = items.map { it.label ?: "" }.toTypedArray()
+                val builder = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                    .setTitle(prompt.title?.ifBlank { null } ?: "Choose")
+                    .setOnCancelListener { result.complete(prompt.dismiss()) }
+                val dlg = if (prompt.type == GeckoSession.PromptDelegate.ChoicePrompt.Type.MULTIPLE) {
+                    val checked = BooleanArray(items.size) { items[it].selected }
+                    builder.setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                        checked[which] = isChecked
+                    }
+                        .setPositiveButton("OK") { _, _ ->
+                            val picked = items.filterIndexed { idx, _ -> checked[idx] }.toTypedArray()
+                            result.complete(prompt.confirm(picked))
+                        }
+                        .setNegativeButton("Cancel") { _, _ -> result.complete(prompt.dismiss()) }
+                        .show()
+                } else {
+                    val selectedIdx = items.indexOfFirst { it.selected }
+                    builder.setSingleChoiceItems(labels, selectedIdx) { d, which ->
+                        d.dismiss()
+                        result.complete(prompt.confirm(items[which]))
+                    }
+                        .setNegativeButton("Cancel") { _, _ -> result.complete(prompt.dismiss()) }
+                        .show()
+                }
+                tintAlertDialog(dlg)
+                return result
+            }
+
+            override fun onAuthPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.AuthPrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val layout = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(12), dp(20), dp(4))
+                }
+                val user = EditText(this@MainActivity).apply {
+                    hint = "Username"
+                    setText(prompt.authOptions.username ?: "")
+                    setTextColor(inkColor)
+                    setHintTextColor(mutedColor)
+                    isSingleLine = true
+                }
+                val pass = EditText(this@MainActivity).apply {
+                    hint = "Password"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    setText(prompt.authOptions.password ?: "")
+                    setTextColor(inkColor)
+                    setHintTextColor(mutedColor)
+                    isSingleLine = true
+                }
+                val onlyPass = (prompt.authOptions.flags and GeckoSession.PromptDelegate.AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD) != 0
+                if (!onlyPass) layout.addView(user)
+                layout.addView(pass)
+                val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                    .setTitle(prompt.title?.ifBlank { null } ?: "Sign in")
+                    .setMessage(prompt.message)
+                    .setView(layout)
+                    .setPositiveButton("Sign in") { _, _ ->
+                        val resp = if (onlyPass) {
+                            prompt.confirm(pass.text.toString())
+                        } else {
+                            prompt.confirm(user.text.toString(), pass.text.toString())
+                        }
+                        result.complete(resp)
+                    }
+                    .setNegativeButton("Cancel") { _, _ -> result.complete(prompt.dismiss()) }
+                    .setOnCancelListener { result.complete(prompt.dismiss()) }
+                    .show()
+                tintAlertDialog(dlg)
+                return result
+            }
+
+            override fun onFilePrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.FilePrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                pendingFilePrompt?.invoke(null)
+                pendingFilePrompt = { uris ->
+                    if (uris.isNullOrEmpty()) {
+                        result.complete(prompt.dismiss())
+                    } else {
+                        val resp = runCatching {
+                            if (uris.size == 1) prompt.confirm(this@MainActivity, uris[0])
+                            else prompt.confirm(this@MainActivity, uris.toTypedArray())
+                        }.getOrElse { prompt.dismiss() }
+                        result.complete(resp)
+                    }
+                }
+                val mimes = prompt.mimeTypes?.filter { it.isNotBlank() }?.toTypedArray()
+                    ?.takeIf { it.isNotEmpty() } ?: arrayOf("*/*")
+                runCatching {
+                    if (prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE) {
+                        multiFilePicker.launch(mimes)
+                    } else {
+                        singleFilePicker.launch(mimes)
+                    }
+                }.onFailure {
+                    pendingFilePrompt = null
+                    result.complete(prompt.dismiss())
+                }
+                return result
+            }
+
+            override fun onBeforeUnloadPrompt(
+                session: GeckoSession,
+                prompt: GeckoSession.PromptDelegate.BeforeUnloadPrompt
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
+                    .setTitle("Leave page?")
+                    .setMessage("Changes you made may not be saved.")
+                    .setPositiveButton("Leave") { _, _ -> result.complete(prompt.confirm(AllowOrDeny.ALLOW)) }
+                    .setNegativeButton("Stay") { _, _ -> result.complete(prompt.confirm(AllowOrDeny.DENY)) }
+                    .setOnCancelListener { result.complete(prompt.confirm(AllowOrDeny.DENY)) }
+                    .show()
+                tintAlertDialog(dlg)
+                return result
+            }
+        }
 
     private fun hideKeyboard() {
         getSystemService(InputMethodManager::class.java)

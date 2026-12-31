@@ -17,6 +17,7 @@ import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -180,13 +181,18 @@ class TorrentPanel(
                     WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime()
             )
-            view.setPadding(dp(16) + bars.left, dp(8) + bars.top, dp(16) + bars.right, bars.bottom)
+            view.setPadding(dp(16) + bars.left, dp(8) + bars.top, dp(16) + bars.right, bars.bottom + dp(4))
             insets
         }
 
         dialog.window?.let { window ->
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             window.setWindowAnimations(R.style.TransferPanelAnimation)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.setBackgroundDrawable(ColorDrawable(surface))
             window.statusBarColor = Color.TRANSPARENT
@@ -214,7 +220,9 @@ class TorrentPanel(
             }
         }
         handler.post(refresh)
-        command("storage")
+        if (engine.items.isNotEmpty() && TorrentStorage.hasAccess(activity)) {
+            command("storage")
+        }
         return dialog
     }
 
@@ -323,16 +331,23 @@ class TorrentPanel(
                 )
                 row.actions.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
                 if (item.state == "Complete") {
-                    row.actions.addView(button("Open") { openFiles(item.id) })
+                    row.actions.addView(
+                        button("Open") { openFiles(item.id) },
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) }
+                    )
                 } else {
                     val label = if (item.active) "Pause" else "Resume"
                     row.actions.addView(
                         button(label) {
                             command(if (item.active) "pause" else "resume", item.id)
-                        }
+                        },
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) }
                     )
                     if (item.state != "Stopped") {
-                        row.actions.addView(button("Stop") { command("stop", item.id) })
+                        row.actions.addView(
+                            button("Stop") { command("stop", item.id) },
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) }
+                        )
                     }
                 }
                 row.actions.addView(
@@ -342,7 +357,7 @@ class TorrentPanel(
                             setTextColor(ink)
                             setPadding(dp(16), 0, dp(16), 0)
                         }
-                        alert()
+                        val dlg = alert()
                             .setTitle("Remove torrent?")
                             .setMessage(item.name)
                             .setView(check)
@@ -351,7 +366,10 @@ class TorrentPanel(
                             }
                             .setNegativeButton("Cancel", null)
                             .show()
-                    }
+                        dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
+                        dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(muted)
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
                 )
             }
         }
