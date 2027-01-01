@@ -1914,7 +1914,7 @@ class MainActivity : ComponentActivity() {
                 addSettingsSwitch(body, "Block fingerprinting", "privacy_fingerprint", true) { applyPrivacy() }
                 addSettingsSwitch(body, "Use secure DNS (DoH)", "privacy_doh", false) { applyPrivacy() }
                 addSettingsSwitch(body, "HTTPS-Only Mode", "privacy_https", false) { applyPrivacy() }
-                addSettingsSwitch(body, "Allow autoplay media", "allow_autoplay", true)
+                body.addView(buildAutoplaySettingCard(), LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) })
                 body.addView(
                     styledButton("Clear saved site permissions", primary = false) {
                         val editor = preferences.edit()
@@ -3136,6 +3136,84 @@ class MainActivity : ComponentActivity() {
         bookmarkNotice?.visibility = View.GONE
     }
 
+    private fun autoplayMode(): String {
+        val saved = preferences.getString("autoplay_mode", null)
+        if (saved == "on" || saved == "off" || saved == "ask") return saved
+        return if (preferences.getBoolean("allow_autoplay", true)) "on" else "off"
+    }
+
+    private fun buildAutoplaySettingCard(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(panelColor, 14)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val title = TextView(this).apply {
+            text = "Autoplay media"
+            textSize = 15f
+            setTextColor(inkColor)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        val subtitle = TextView(this).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(0, dp(2), 0, dp(10))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val options = listOf("on" to "On", "off" to "Off", "ask" to "Always ask")
+
+        fun render() {
+            val mode = autoplayMode()
+            subtitle.text = when (mode) {
+                "on" -> "Allow audio and video autoplay automatically."
+                "off" -> "Block audible autoplay; keep muted previews."
+                else -> "Ask every time a site requests audible autoplay."
+            }
+            row.removeAllViews()
+            options.forEachIndexed { idx, (value, label) ->
+                val selected = value == mode
+                val btnBg = if (selected) accentColor else surfaceColor
+                val btn = Button(this).apply {
+                    text = label
+                    textSize = 13f
+                    isAllCaps = false
+                    setTextColor(if (selected) onAccentColor(btnBg) else inkColor)
+                    background = rounded(btnBg, 10)
+                    stateListAnimator = null
+                    minWidth = 0
+                    minimumWidth = 0
+                    minHeight = 0
+                    minimumHeight = 0
+                    includeFontPadding = false
+                    setPadding(dp(8), 0, dp(8), 0)
+                    setOnClickListener {
+                        preferences.edit()
+                            .putString("autoplay_mode", value)
+                            .putBoolean("allow_autoplay", value == "on")
+                            .apply()
+                        render()
+                        toast("Autoplay: $label")
+                    }
+                }
+                row.addView(
+                    btn,
+                    LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                        if (idx < options.lastIndex) rightMargin = dp(8)
+                    }
+                )
+            }
+        }
+
+        card.addView(title)
+        card.addView(subtitle)
+        card.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+        render()
+        return card
+    }
+
     private fun createPermissionDelegate(): GeckoSession.PermissionDelegate =
         object : GeckoSession.PermissionDelegate {
             override fun onContentPermissionRequest(
@@ -3144,24 +3222,28 @@ class MainActivity : ComponentActivity() {
             ): GeckoResult<Int> {
                 val allowVal = GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
                 val denyVal = GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                val isAudibleAutoplay = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE
                 when (perm.permission) {
                     GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS,
                     GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE ->
                         return GeckoResult.fromValue(allowVal)
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ->
-                        return GeckoResult.fromValue(
-                            if (preferences.getBoolean("allow_autoplay", true)) allowVal else denyVal
-                        )
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> when (autoplayMode()) {
+                        "on" -> return GeckoResult.fromValue(allowVal)
+                        "off" -> return GeckoResult.fromValue(denyVal)
+                        // "ask": fall through to prompt without saving permanently
+                    }
                 }
                 if (isFinishing || isDestroyed) {
                     return GeckoResult.fromValue(denyVal)
                 }
                 val host = runCatching { Uri.parse(perm.uri).host }.getOrNull().orEmpty().ifBlank { perm.uri }
                 val prefKey = "site_perm_${perm.permission}_$host"
-                // Reuse saved decision so the user is never spammed repeatedly on the same site
-                when (preferences.getString(prefKey, null)) {
-                    "allow" -> return GeckoResult.fromValue(allowVal)
-                    "deny" -> return GeckoResult.fromValue(denyVal)
+                // Reuse saved decision for non-autoplay permissions (or when autoplay isn't set to Always ask)
+                if (!isAudibleAutoplay) {
+                    when (preferences.getString(prefKey, null)) {
+                        "allow" -> return GeckoResult.fromValue(allowVal)
+                        "deny" -> return GeckoResult.fromValue(denyVal)
+                    }
                 }
                 if (!activePermissionKeys.add(prefKey)) {
                     return GeckoResult.fromValue(denyVal)
@@ -3171,11 +3253,13 @@ class MainActivity : ComponentActivity() {
                     GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> "location"
                     GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> "notifications"
                     GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> "persistent storage"
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> "autoplay media"
                     else -> "site permission"
                 }
+                val shouldRemember = !isAudibleAutoplay
                 fun finish(granted: Boolean, remember: Boolean) {
                     activePermissionKeys.remove(prefKey)
-                    if (remember && !session.settings.usePrivateMode) {
+                    if (remember && shouldRemember && !session.settings.usePrivateMode) {
                         preferences.edit().putString(prefKey, if (granted) "allow" else "deny").apply()
                     }
                     result.complete(if (granted) allowVal else denyVal)
