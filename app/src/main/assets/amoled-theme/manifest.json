@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "name": "Ravenous AMOLED Webpages",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "amoled-theme@ravenous.browser"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "geckoViewAddons",
+    "storage",
+    "tabs",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["amoled.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": ["amoled.css"]
+}

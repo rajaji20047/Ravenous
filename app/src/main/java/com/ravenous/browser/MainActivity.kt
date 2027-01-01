@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
     private var extensionSession: GeckoSession? = null
     private var lastActiveSession: GeckoSession? = null
     private var magnetGrabber: MagnetGrabber? = null
+    private var amoledTheme: AmoledThemeManager? = null
 
     private val downloadCompleteReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -343,6 +344,7 @@ class MainActivity : ComponentActivity() {
 
         engine = runtime ?: GeckoRuntime.create(applicationContext).also { runtime = it }
         magnetGrabber = MagnetGrabber(engine)
+        amoledTheme = AmoledThemeManager(this, engine)
 
         openTabs.clear()
         buildBrowserUi()
@@ -493,6 +495,7 @@ class MainActivity : ComponentActivity() {
         extensionsDialog?.dismiss()
         tabsDialog?.dismiss()
         magnetGrabber?.close()
+        amoledTheme?.close()
         if (::adBlocker.isInitialized) {
             adBlocker.onChanged = null
             adBlocker.close()
@@ -1188,9 +1191,14 @@ class MainActivity : ComponentActivity() {
                 error: WebRequestError
             ): GeckoResult<String>? {
                 val safeUrl = (uri ?: tab.url).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                val bg = if (isLightTheme) "#FAFBFD" else "#121217"
-                val fg = if (isLightTheme) "#161B23" else "#FFFFFF"
-                val muted = if (isLightTheme) "#525966" else "#B8B8C2"
+                val amoled = preferences.getBoolean(AmoledThemeManager.PREF_KEY, false)
+                val bg = when {
+                    amoled -> "#000000"
+                    isLightTheme -> "#F4F6FA"
+                    else -> "#0D0F16"
+                }
+                val fg = if (amoled || !isLightTheme) "#F6F8FC" else "#10151E"
+                val muted = if (amoled || !isLightTheme) "#AEB5C4" else "#565F70"
                 val accent = String.format("#%06X", 0xFFFFFF and accentColor)
                 val html = """
                     <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -2020,6 +2028,18 @@ class MainActivity : ComponentActivity() {
                 rowScroll.addView(row)
                 body.addView(rowScroll, LinearLayout.LayoutParams(MATCH, WRAP))
                 addSettingsSwitch(body, "Show tab count", "show_tab_count", true) { updateTabCounter() }
+                addSettingsSwitch(body, "AMOLED webpages", AmoledThemeManager.PREF_KEY, false) {
+                    val enabled = preferences.getBoolean(AmoledThemeManager.PREF_KEY, false)
+                    amoledTheme?.setEnabled(enabled)
+                    applyTheme()
+                    toast(if (enabled) "AMOLED webpages enabled" else "AMOLED webpages disabled")
+                }
+                body.addView(TextView(this).apply {
+                    text = "Pure #000000 black for webpages with zero flash or invert glitches."
+                    textSize = 12f
+                    setTextColor(mutedColor)
+                    setPadding(dp(4), 0, dp(4), dp(10))
+                })
                 val addressAtBottom = preferences.getString("address_position", "top") == "bottom"
                 body.addView(
                     styledButton(
@@ -2990,7 +3010,11 @@ class MainActivity : ComponentActivity() {
         val div = dividerColor
 
         val barBg = GlassUi.bar(isLightTheme, isPrivateActive)
+        val amoled = preferences.getBoolean(AmoledThemeManager.PREF_KEY, false)
+        val webBackdrop = if (amoled) Color.BLACK else surf
         browserRoot.setBackgroundColor(surf)
+        viewport.setBackgroundColor(webBackdrop)
+        browser.coverUntilFirstPaint(webBackdrop)
         pageBar.setBackgroundColor(barBg)
         addressPill.background = glassPill(26)
         addressDivider.setBackgroundColor(div)

@@ -1,0 +1,104 @@
+/* Ravenous AMOLED Webpages — zero-flicker true #000000 base stylesheet.
+ * Avoids blind filter:invert() so photos, videos, icons, SVGs, and canvas stay natural.
+ */
+:root {
+  color-scheme: dark !important;
+  --rav-amoled-bg: #000000;
+  --rav-amoled-surface: #070709;
+  --rav-amoled-border: rgba(255, 255, 255, 0.14);
+  --rav-amoled-text: #EAECEF;
+  --rav-amoled-muted: #A4ACB9;
+  --rav-amoled-link: #82B1FF;
+}
+
+html,
+body {
+  background: #000000 !important;
+  background-color: #000000 !important;
+  background-image: none !important;
+  color: var(--rav-amoled-text) !important;
+}
+
+dialog,
+[role="dialog"] {
+  background-color: #050507 !important;
+  border-color: var(--rav-amoled-border) !important;
+  color: var(--rav-amoled-text) !important;
+}
+
+/* Keep common form controls readable & pure black */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
+textarea,
+select {
+  background-color: #0A0A0D !important;
+  color: var(--rav-amoled-text) !important;
+  border-color: var(--rav-amoled-border) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--rav-amoled-muted) !important;
+}
+
+a {
+  color: var(--rav-amoled-link);
+}
+
+hr {
+  border-color: var(--rav-amoled-border) !important;
+}
+
+table,
+thead,
+tbody,
+tfoot,
+tr,
+th,
+td {
+  background-color: #000000 !important;
+  border-color: var(--rav-amoled-border) !important;
+  color: var(--rav-amoled-text) !important;
+}
+
+pre,
+code {
+  background-color: #0B0B0E !important;
+  color: #E6EDF3 !important;
+  border-color: var(--rav-amoled-border) !important;
+}
+
+/* Guarantee natural rendering of media & vector graphics */
+img,
+video,
+picture,
+canvas,
+svg,
+iframe,
+embed,
+object {
+  filter: none !important;
+  mix-blend-mode: normal;
+}
+
+/* Smooth transition only on surface color adjustments when toggled live */
+[data-rav-amoled-bg="1"] {
+  background-color: #000000 !important;
+  background-image: none !important;
+}
+
+[data-rav-amoled-fg="1"] {
+  color: var(--rav-amoled-text) !important;
+}
+
+[data-rav-amoled-muted="1"] {
+  color: var(--rav-amoled-muted) !important;
+}
+
+[data-rav-amoled-bd="1"] {
+  border-color: var(--rav-amoled-border) !important;
+}
+
+/* Crisp dark scrollbar */
+* {
+  scrollbar-color: #2A2E38 #000000;
+}

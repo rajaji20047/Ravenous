@@ -246,7 +246,7 @@ class AdBlockManager(
                     }
                     // Bind matching extensions and auto-discover extensions installed from AMO / .xpi
                     list?.forEach { ext ->
-                        if (ext.id == BUILTIN_TORRENT_GRABBER_ID) return@forEach
+                        if (ext.id in BUILTIN_EXTENSION_IDS) return@forEach
                         val existing = addons.firstOrNull { it.id == ext.id }
                         val target = existing ?: Addon(
                             name = ext.metaData.name?.takeIf { it.isNotBlank() } ?: ext.id,
@@ -662,6 +662,9 @@ class AdBlockManager(
 
     companion object {
         const val AMO_STORE_URL = "https://addons.mozilla.org/android/"
-        private const val BUILTIN_TORRENT_GRABBER_ID = "torrent-grabber@ravenous.browser"
+        private val BUILTIN_EXTENSION_IDS = setOf(
+            "torrent-grabber@ravenous.browser",
+            AmoledThemeManager.EXTENSION_ID
+        )
     }
 }
