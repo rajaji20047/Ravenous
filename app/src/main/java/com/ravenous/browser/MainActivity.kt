@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
     private var settingsPage = "main"
     private var bottomSystemInset = 0
     private var activeExtensionTitle: String? = null
+    private val activePermissionKeys = HashSet<String>()
     private var pendingFilePrompt: ((List<Uri>?) -> Unit)? = null
 
     private val singleFilePicker = registerForActivityResult(
@@ -1864,6 +1865,16 @@ class MainActivity : ComponentActivity() {
                 addSettingsSwitch(body, "Block fingerprinting", "privacy_fingerprint", true) { applyPrivacy() }
                 addSettingsSwitch(body, "Use secure DNS (DoH)", "privacy_doh", false) { applyPrivacy() }
                 addSettingsSwitch(body, "HTTPS-Only Mode", "privacy_https", false) { applyPrivacy() }
+                addSettingsSwitch(body, "Allow autoplay media", "allow_autoplay", true)
+                body.addView(
+                    styledButton("Clear saved site permissions", primary = false) {
+                        val editor = preferences.edit()
+                        preferences.all.keys.filter { it.startsWith("site_perm_") }.forEach { editor.remove(it) }
+                        editor.apply()
+                        toast("Site permissions cleared")
+                    },
+                    LinearLayout.LayoutParams(MATCH, dp(44)).apply { topMargin = dp(4) }
+                )
                 body.addView(TextView(this).apply {
                     text = "Reload open pages after changing protection."
                     textSize = 12f; setTextColor(mutedColor)
@@ -3082,34 +3093,50 @@ class MainActivity : ComponentActivity() {
                 session: GeckoSession,
                 perm: GeckoSession.PermissionDelegate.ContentPermission
             ): GeckoResult<Int> {
-                if (perm.permission == GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS) {
-                    return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                val allowVal = GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                val denyVal = GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                when (perm.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS,
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE ->
+                        return GeckoResult.fromValue(allowVal)
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ->
+                        return GeckoResult.fromValue(
+                            if (preferences.getBoolean("allow_autoplay", true)) allowVal else denyVal
+                        )
                 }
                 if (isFinishing || isDestroyed) {
-                    return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                    return GeckoResult.fromValue(denyVal)
+                }
+                val host = runCatching { Uri.parse(perm.uri).host }.getOrNull().orEmpty().ifBlank { perm.uri }
+                val prefKey = "site_perm_${perm.permission}_$host"
+                // Reuse saved decision so the user is never spammed repeatedly on the same site
+                when (preferences.getString(prefKey, null)) {
+                    "allow" -> return GeckoResult.fromValue(allowVal)
+                    "deny" -> return GeckoResult.fromValue(denyVal)
+                }
+                if (!activePermissionKeys.add(prefKey)) {
+                    return GeckoResult.fromValue(denyVal)
                 }
                 val result = GeckoResult<Int>()
                 val label = when (perm.permission) {
                     GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> "location"
                     GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> "notifications"
                     GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> "persistent storage"
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE,
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> "autoplay media"
                     else -> "site permission"
                 }
-                val host = runCatching { Uri.parse(perm.uri).host }.getOrNull().orEmpty().ifBlank { perm.uri }
+                fun finish(granted: Boolean, remember: Boolean) {
+                    activePermissionKeys.remove(prefKey)
+                    if (remember && !session.settings.usePrivateMode) {
+                        preferences.edit().putString(prefKey, if (granted) "allow" else "deny").apply()
+                    }
+                    result.complete(if (granted) allowVal else denyVal)
+                }
                 val dlg = AlertDialog.Builder(this@MainActivity, dialogTheme())
                     .setTitle("Allow $label?")
                     .setMessage("$host is asking to use $label.")
-                    .setPositiveButton("Allow") { _, _ ->
-                        result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
-                    }
-                    .setNegativeButton("Block") { _, _ ->
-                        result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
-                    }
-                    .setOnCancelListener {
-                        result.complete(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
-                    }
+                    .setPositiveButton("Allow") { _, _ -> finish(true, remember = true) }
+                    .setNegativeButton("Block") { _, _ -> finish(false, remember = true) }
+                    .setOnCancelListener { finish(false, remember = false) }
                     .show()
                 tintAlertDialog(dlg)
                 return result
