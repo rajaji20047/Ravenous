@@ -2218,12 +2218,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setBackgroundDrawable(ColorDrawable(surfaceColor))
         GlassUi.applyWindowBlur(window, GlassUi.WINDOW_BLUR_RADIUS)
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-            window.isNavigationBarContrastEnforced = false
-        }
+        GlassUi.applyTransparentSystemBars(window)
         WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = isLightTheme
             isAppearanceLightNavigationBars = isLightTheme
@@ -3045,12 +3040,7 @@ class MainActivity : ComponentActivity() {
         updateBookmarkButton()
         updateExtensionPinIcon()
 
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-            window.isNavigationBarContrastEnforced = false
-        }
+        GlassUi.applyTransparentSystemBars(window)
         WindowCompat.getInsetsController(window, browserRoot).apply {
             isAppearanceLightStatusBars = isLightTheme
             isAppearanceLightNavigationBars = isLightTheme
@@ -3431,7 +3421,7 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return GeckoResult.fromValue(prompt.dismiss())
                 val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
                 val items = prompt.choices
-                val labels = items.map { it.label ?: "" }.toTypedArray()
+                val labels = items.map { it.label }.toTypedArray()
                 val builder = AlertDialog.Builder(this@MainActivity, dialogTheme())
                     .setTitle(prompt.title?.ifBlank { null } ?: "Choose")
                     .setOnCancelListener { result.complete(prompt.dismiss()) }

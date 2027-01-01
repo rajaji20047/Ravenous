@@ -125,7 +125,7 @@ class TorrentEngine private constructor(context: Context) {
 
             override fun alert(alert: Alert<*>) {
                 if (alert is FileErrorAlert || alert is SaveResumeDataFailedAlert) {
-                    Log.w("TorrentDiagnostic", (alert as TorrentAlert<*>).message())
+                    Log.w("TorrentDiagnostic", alert.message())
                 }
                 if (alert is SaveResumeDataAlert) {
                     val hash = alert.handle().infoHash().toHex()

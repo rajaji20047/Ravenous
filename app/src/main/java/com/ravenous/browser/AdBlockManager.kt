@@ -574,7 +574,7 @@ class AdBlockManager(
         addon.version = extension.metaData.version
         addon.creator = extension.metaData.creatorName ?: ""
         runCatching {
-            extension.metaData.icon?.getBitmap(96)?.accept(
+            extension.metaData.icon.getBitmap(96)?.accept(
                 { bmp ->
                     if (!closed && bmp != null) {
                         addon.iconBitmap = bmp

@@ -198,12 +198,7 @@ class TorrentPanel(
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.setBackgroundDrawable(ColorDrawable(surface))
             GlassUi.applyWindowBlur(window, GlassUi.WINDOW_BLUR_RADIUS)
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            }
+            GlassUi.applyTransparentSystemBars(window)
             WindowCompat.getInsetsController(window, root).apply {
                 isAppearanceLightStatusBars = light
                 isAppearanceLightNavigationBars = light
