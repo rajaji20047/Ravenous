@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var siteInfoButton: ImageButton
     private lateinit var qrButton: ImageButton
     private lateinit var homeToolbarButton: ImageButton
-    private lateinit var extensionsToolbarButton: ImageButton
+    private lateinit var pinnedExtensionsContainer: LinearLayout
     private lateinit var menuToolbarButton: TextView
     private lateinit var pageSpinner: ProgressBar
     private lateinit var engineSelector: TextView
@@ -733,18 +733,10 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { toggleBookmark() }
         }
         homeToolbarButton = toolbarIcon(R.drawable.toolbar_home, "Home") { showHome(true) }
-        extensionsToolbarButton = toolbarIcon(R.drawable.settings_addons, "Pinned extension") {
-            val pinned = pinnedAddon()
-            if (pinned != null && pinned.enabled) {
-                adBlocker.openPopup(pinned)
-            } else {
-                showExtensionsSheet()
-            }
-        }.apply {
-            setOnLongClickListener {
-                showExtensionsSheet()
-                true
-            }
+        pinnedExtensionsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
         }
         tabCounter = tabCountControl("Open tabs") { showTabs() }
         menuToolbarButton = TextView(this).apply {
@@ -760,7 +752,7 @@ class MainActivity : ComponentActivity() {
         bar.addView(forward, LinearLayout.LayoutParams(0, dp(44), 1f))
         bar.addView(homeToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         bar.addView(bookmarkButton, LinearLayout.LayoutParams(0, dp(44), 1f))
-        bar.addView(extensionsToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        bar.addView(pinnedExtensionsContainer, LinearLayout.LayoutParams(WRAP, dp(44)))
         bar.addView(tabCounter, LinearLayout.LayoutParams(0, dp(44), 1f))
         bar.addView(menuToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
         return bar
@@ -772,30 +764,84 @@ class MainActivity : ComponentActivity() {
     private fun isExtensionPinned(slug: String): Boolean =
         pinnedExtensionSlugs().contains(slug)
 
-    private fun toggleExtensionPinned(slug: String) {
+    private fun toggleExtensionPinned(slug: String): Boolean {
         val set = pinnedExtensionSlugs()
-        if (!set.remove(slug)) {
-            set.clear()
+        val added = if (set.remove(slug)) {
+            false
+        } else {
+            if (set.size >= MAX_PINNED_EXTENSIONS) {
+                toast("Up to $MAX_PINNED_EXTENSIONS extensions can be pinned")
+                return false
+            }
             set.add(slug)
+            true
         }
         preferences.edit().putStringSet("pinned_extensions", set).apply()
         updateExtensionPinIcon()
-    }
-
-    private fun pinnedAddon(): AdBlockManager.Addon? {
-        if (!::adBlocker.isInitialized) return null
-        val slugs = pinnedExtensionSlugs()
-        return adBlocker.addons.firstOrNull { it.slug in slugs && it.installed }
-            ?: adBlocker.addons.firstOrNull { it.installed && it.enabled }
+        return added
     }
 
     private fun updateExtensionPinIcon() {
-        if (!::extensionsToolbarButton.isInitialized) return
-        val pinned = pinnedAddon()
-        val hasPinned = pinned != null && pinned.slug in pinnedExtensionSlugs() && pinned.enabled
-        extensionsToolbarButton.contentDescription = pinned?.name?.let { "Open $it" } ?: "Extensions"
-        extensionsToolbarButton.imageTintList = ColorStateList.valueOf(if (hasPinned) accentColor else inkColor)
-        extensionsToolbarButton.alpha = if (pinned != null && pinned.enabled) 1f else 0.72f
+        if (!::pinnedExtensionsContainer.isInitialized) return
+        pinnedExtensionsContainer.removeAllViews()
+        if (!::adBlocker.isInitialized) {
+            pinnedExtensionsContainer.visibility = View.GONE
+            return
+        }
+        val slugs = pinnedExtensionSlugs()
+        val pinnedAddons = adBlocker.addons.filter { it.slug in slugs && it.installed && it.enabled }
+        if (pinnedAddons.isEmpty()) {
+            // Show NO extension/puzzle button in the nav bar when nothing is pinned
+            pinnedExtensionsContainer.visibility = View.GONE
+            return
+        }
+        pinnedAddons.take(MAX_PINNED_EXTENSIONS).forEach { addon ->
+            val slot = FrameLayout(this).apply {
+                contentDescription = addon.name
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { adBlocker.openPopup(addon) }
+                setOnLongClickListener {
+                    showExtensionsSheet()
+                    true
+                }
+            }
+            val icon = ImageView(this).apply {
+                val bmp = addon.iconBitmap
+                if (bmp != null) {
+                    setImageBitmap(bmp)
+                    imageTintList = null
+                } else {
+                    setImageResource(R.drawable.settings_addons)
+                    imageTintList = ColorStateList.valueOf(inkColor)
+                }
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            slot.addView(icon, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+
+            val badge = addon.badgeText
+            if (badge.isNotEmpty()) {
+                val badgeView = TextView(this).apply {
+                    text = if (badge.length > 3) "99+" else badge
+                    textSize = 8f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(onAccentColor(accentColor))
+                    background = rounded(accentColor, 6)
+                    setPadding(dp(3), 0, dp(3), 0)
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER
+                }
+                slot.addView(
+                    badgeView,
+                    FrameLayout.LayoutParams(WRAP, dp(12), Gravity.TOP or Gravity.END).apply {
+                        topMargin = dp(6)
+                        rightMargin = dp(3)
+                    }
+                )
+            }
+            pinnedExtensionsContainer.addView(slot, LinearLayout.LayoutParams(dp(40), dp(44)))
+        }
+        pinnedExtensionsContainer.visibility = View.VISIBLE
     }
 
     private fun createHome(): FrameLayout {
@@ -1545,7 +1591,7 @@ class MainActivity : ComponentActivity() {
                 LinearLayout.LayoutParams(MATCH, dp(46))
             )
             body.addView(TextView(this).apply {
-                text = "Tip: Long-press the pin icon in the nav bar anytime to open this panel."
+                text = "Tip: Pin up to $MAX_PINNED_EXTENSIONS extensions here to show only their icons in the nav bar. Long-press any pinned icon to manage it."
                 textSize = 12f
                 setTextColor(mutedColor)
                 setPadding(dp(4), dp(12), dp(4), 0)
@@ -1666,8 +1712,11 @@ class MainActivity : ComponentActivity() {
                 )
                 btns.addView(
                     styledButton(if (pinned) "Unpin" else "Pin", primary = pinned) {
-                        toggleExtensionPinned(addon.slug)
-                        toast(if (isExtensionPinned(addon.slug)) "${addon.name} pinned to nav bar" else "${addon.name} unpinned")
+                        val before = isExtensionPinned(addon.slug)
+                        val after = toggleExtensionPinned(addon.slug)
+                        if (before != after) {
+                            toast(if (after) "${addon.name} pinned to nav bar" else "${addon.name} unpinned")
+                        }
                         onRefresh()
                     },
                     LinearLayout.LayoutParams(WRAP, dp(36)).apply { rightMargin = dp(6) }
@@ -3411,6 +3460,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val MAX_PINNED_EXTENSIONS = 3
         private var runtime: GeckoRuntime? = null
     }
 }
