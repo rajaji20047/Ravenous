@@ -526,7 +526,7 @@ class AdBlockManager(
             session.webExtensionController.setTabDelegate(
                 extension,
                 object : WebExtension.SessionTabDelegate {
-                    override fun onCloseTab(source: WebExtension, s: GeckoSession): GeckoResult<AllowOrDeny> {
+                    override fun onCloseTab(source: WebExtension?, s: GeckoSession): GeckoResult<AllowOrDeny> {
                         main.post { onCloseTab?.invoke(s) }
                         return GeckoResult.fromValue(AllowOrDeny.ALLOW)
                     }
