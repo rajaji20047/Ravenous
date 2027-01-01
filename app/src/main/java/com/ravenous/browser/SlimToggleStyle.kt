@@ -17,7 +17,6 @@ object SlimToggleStyle {
     fun apply(toggle: Switch, isDark: Boolean, accentColor: Int) {
         val density = toggle.resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density + 0.5f).toInt()
-        fun dpf(value: Float): Float = value * density
 
         val onTrackTop = ColorUtils.blendARGB(accentColor, Color.WHITE, 0.14f)
         val onTrackBottom = ColorUtils.blendARGB(accentColor, Color.BLACK, 0.08f)
@@ -33,8 +32,8 @@ object SlimToggleStyle {
         fun pillTrack(top: Int, bottom: Int, stroke: Int): GradientDrawable =
             GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpf(15f)
-                setSize(dp(52), dp(30))
+                cornerRadius = 0f
+                setSize(dp(48), dp(26))
                 setStroke(dp(1).coerceAtLeast(1), stroke)
             }
 
@@ -58,13 +57,14 @@ object SlimToggleStyle {
         }
 
         fun pillThumb(fill: Int, stroke: Int): InsetDrawable {
-            val circle = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
+            val square = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 0f
                 setColor(fill)
-                setSize(dp(22), dp(22))
+                setSize(dp(20), dp(20))
                 setStroke(dp(1).coerceAtLeast(1), stroke)
             }
-            return InsetDrawable(circle, dp(4), dp(4), dp(4), dp(4))
+            return InsetDrawable(square, dp(3), dp(3), dp(3), dp(3))
         }
 
         val thumb = StateListDrawable().apply {
@@ -93,10 +93,10 @@ object SlimToggleStyle {
         toggle.thumbDrawable = thumb
         toggle.trackDrawable = track
         toggle.splitTrack = false
-        toggle.switchMinWidth = dp(52)
-        toggle.switchPadding = dp(14)
-        toggle.minWidth = dp(52)
-        toggle.minHeight = dp(48)
+        toggle.switchMinWidth = dp(48)
+        toggle.switchPadding = dp(12)
+        toggle.minWidth = dp(48)
+        toggle.minHeight = dp(44)
         toggle.backgroundTintList = null
 
         val rippleColors = ColorStateList(
@@ -108,7 +108,7 @@ object SlimToggleStyle {
         )
         val mask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpf(14f)
+            cornerRadius = 0f
             setColor(Color.WHITE)
         }
         toggle.background = RippleDrawable(rippleColors, null, mask)

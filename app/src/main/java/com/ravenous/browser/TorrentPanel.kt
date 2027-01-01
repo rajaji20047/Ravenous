@@ -74,7 +74,7 @@ class TorrentPanel(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(surface)
-            setPadding(dp(16), dp(8), dp(16), 0)
+            setPadding(dp(12), dp(6), dp(12), 0)
         }
 
         val header = LinearLayout(activity).apply {
@@ -84,11 +84,12 @@ class TorrentPanel(
                     gravity = Gravity.CENTER_VERTICAL
                     setTypeface(typeface, Typeface.BOLD)
                 },
-                LinearLayout.LayoutParams(0, dp(56), 1f)
+                LinearLayout.LayoutParams(0, dp(52), 1f)
             )
             addView(
                 button("✕") { dialog.dismiss() }.apply {
                     contentDescription = "Close torrents"
+                    setPadding(0, 0, 0, 0)
                     background = GlassUi.glassIconCircle(density, light, privateMode = false)
                 },
                 LinearLayout.LayoutParams(dp(44), dp(44))
@@ -102,9 +103,11 @@ class TorrentPanel(
             setTextColor(ink)
             setHintTextColor(muted)
             isSingleLine = true
+            includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setPadding(dp(14), 0, dp(14), 0)
-            background = GlassUi.glassPill(density, light, privateMode = false, radiusDp = 22)
+            setPadding(dp(12), 0, dp(12), 0)
+            background = GlassUi.glassPill(density, light, privateMode = false, radiusDp = 0)
         }
         val magnetRow = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -124,6 +127,7 @@ class TorrentPanel(
                     }
                 }.apply {
                     contentDescription = "Add magnet"
+                    setPadding(0, 0, 0, 0)
                 },
                 LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) }
             )
@@ -543,9 +547,9 @@ class TorrentPanel(
         if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else R.style.Theme_Ravenous_BraveDark_Dialog
     )
 
-    private fun background(color: Int, radiusDp: Int = 16): GradientDrawable = GradientDrawable().apply {
+    private fun background(color: Int, radiusDp: Int = 0): GradientDrawable = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = dp(radiusDp).toFloat()
+        cornerRadius = 0f
     }
 
     private fun button(label: String, onClick: () -> Unit): Button = Button(activity).apply {
@@ -555,12 +559,13 @@ class TorrentPanel(
         setTextColor(ink)
         stateListAnimator = null
         includeFontPadding = false
+        gravity = Gravity.CENTER
         minWidth = 0
         minimumWidth = 0
         minHeight = 0
         minimumHeight = 0
-        setPadding(dp(12), 0, dp(12), 0)
-        background = GlassUi.glassPill(density, light, privateMode = false, radiusDp = 14)
+        setPadding(dp(10), 0, dp(10), 0)
+        background = GlassUi.glassPill(density, light, privateMode = false, radiusDp = 0)
         setOnClickListener { onClick() }
         contentDescription = label
     }

@@ -83,7 +83,7 @@ object GlassUi {
             else -> Color.argb(184, 25, 29, 41)
         }
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(top, bottom)).apply {
-            cornerRadius = radiusDp * density
+            cornerRadius = 0f
             setStroke((1f * density).toInt().coerceAtLeast(1), subtleBorder(light, privateMode))
         }
     }
@@ -92,7 +92,7 @@ object GlassUi {
         density: Float,
         light: Boolean,
         privateMode: Boolean,
-        radiusDp: Int = 24
+        radiusDp: Int = 0
     ): GradientDrawable {
         val top = when {
             privateMode -> Color.argb(214, 58, 45, 86)
@@ -105,7 +105,7 @@ object GlassUi {
             else -> Color.argb(190, 26, 30, 42)
         }
         return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
-            cornerRadius = radiusDp * density
+            cornerRadius = 0f
             setStroke((1f * density).toInt().coerceAtLeast(1), rim(light, privateMode))
         }
     }
@@ -114,7 +114,7 @@ object GlassUi {
         density: Float,
         light: Boolean,
         privateMode: Boolean,
-        radiusDp: Int = 22
+        radiusDp: Int = 0
     ): GradientDrawable {
         val top = when {
             privateMode -> Color.argb(236, 52, 41, 78)
@@ -127,7 +127,7 @@ object GlassUi {
             else -> Color.argb(226, 20, 24, 34)
         }
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(top, bottom)).apply {
-            cornerRadius = radiusDp * density
+            cornerRadius = 0f
             setStroke((1f * density).toInt().coerceAtLeast(1), rim(light, privateMode))
         }
     }
@@ -139,7 +139,7 @@ object GlassUi {
             Color.argb(148, 18, 21, 30)
         )
     ).apply {
-        cornerRadius = 30f * density
+        cornerRadius = 0f
         setStroke((1f * density).toInt().coerceAtLeast(1), Color.argb(96, 255, 255, 255))
     }
 
@@ -150,16 +150,16 @@ object GlassUi {
             Color.argb(144, 24, 28, 40)
         )
     ).apply {
-        cornerRadius = 18f * density
+        cornerRadius = 0f
         setStroke((1f * density).toInt().coerceAtLeast(1), Color.argb(80, 255, 255, 255))
     }
 
-    fun glassAccentButton(density: Float, accent: Int, radiusDp: Int = 14): GradientDrawable {
+    fun glassAccentButton(density: Float, accent: Int, radiusDp: Int = 0): GradientDrawable {
         val top = ColorUtils.blendARGB(accent, Color.WHITE, 0.14f)
         val bottom = ColorUtils.blendARGB(accent, Color.BLACK, 0.10f)
         val rimColor = ColorUtils.setAlphaComponent(Color.WHITE, 72)
         return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(top, bottom)).apply {
-            cornerRadius = radiusDp * density
+            cornerRadius = 0f
             setStroke((1f * density).toInt().coerceAtLeast(1), rimColor)
         }
     }
@@ -168,7 +168,7 @@ object GlassUi {
         density: Float,
         light: Boolean,
         privateMode: Boolean
-    ): GradientDrawable = glassPill(density, light, privateMode, radiusDp = 22)
+    ): GradientDrawable = glassPill(density, light, privateMode, radiusDp = 0)
 
     fun homeBackdrop(light: Boolean, privateMode: Boolean): GradientDrawable {
         val colors = when {

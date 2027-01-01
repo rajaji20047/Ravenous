@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
         var pendingUrl: String? = null,
         var atHome: Boolean = true,
         var hasPage: Boolean = false,
+        var manualHome: Boolean = false,
         var loading: Boolean = false,
         var progress: Int = 0,
         var canBack: Boolean = false,
@@ -400,6 +401,7 @@ class MainActivity : ComponentActivity() {
                         t.url = newUrl
                         t.atHome = false
                         t.hasPage = true
+                        t.manualHome = false
                         s.loadUri(newUrl)
                     }
                     if (details.active == true) {
@@ -451,11 +453,9 @@ class MainActivity : ComponentActivity() {
                 val parentIdx = if (parent != null) openTabs.indexOfFirst { it.session === parent } else -1
                 if (parentIdx >= 0 && openTabs.size > 1) {
                     val childIdx = openTabs.indexOf(tab)
-                    if (childIdx >= 0) closeTabAt(childIdx)
-                    val refreshedParentIdx = openTabs.indexOfFirst { it.session === parent }
-                    if (refreshedParentIdx >= 0) selectTab(refreshedParentIdx)
+                    if (childIdx >= 0) closeTabAt(childIdx, preferredNextSession = parent)
                 } else {
-                    showHome(true)
+                    showHome(true, stopLoad = true)
                 }
             }
             fromSystemGesture -> {
@@ -566,7 +566,7 @@ class MainActivity : ComponentActivity() {
         }
         viewport.addView(browser, matchParent())
 
-        home = createHome()
+        home = createHome().apply { visibility = View.GONE }
         viewport.addView(home, matchParent())
 
         // Pull-to-refresh indicator
@@ -651,17 +651,17 @@ class MainActivity : ComponentActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(surfaceColor)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(0, 0, 0, 0)
         }
         addressPill = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = glassPill(26)
-            elevation = dp(4).toFloat()
-            setPadding(dp(8), 0, dp(8), 0)
+            background = glassPill(0)
+            elevation = 0f
+            setPadding(dp(4), 0, dp(4), 0)
         }
 
         siteInfoButton = toolbarIcon(R.drawable.panel_globe, "Site info") { showSiteInfo() }
-        addressPill.addView(siteInfoButton, LinearLayout.LayoutParams(dp(34), dp(34)))
+        addressPill.addView(siteInfoButton, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         address = EditText(this).apply {
             hint = "Search or enter address"
@@ -670,6 +670,7 @@ class MainActivity : ComponentActivity() {
             textSize = 14f
             isSingleLine = true
             background = null
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), 0, dp(4), 0)
             includeFontPadding = false
             imeOptions = EditorInfo.IME_ACTION_GO
@@ -704,18 +705,18 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
-        addressPill.addView(address, LinearLayout.LayoutParams(0, dp(42), 1f))
+        addressPill.addView(address, LinearLayout.LayoutParams(0, MATCH, 1f))
 
         clearAddressButton = toolbarIcon(R.drawable.panel_close, "Clear") {
             address.setText("")
         }.apply { visibility = View.GONE }
-        addressPill.addView(clearAddressButton, LinearLayout.LayoutParams(dp(32), dp(32)))
+        addressPill.addView(clearAddressButton, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         qrButton = toolbarIcon(R.drawable.toolbar_qr, "Scan QR code") { scanQrCode() }
-        addressPill.addView(qrButton, LinearLayout.LayoutParams(dp(34), dp(34)))
+        addressPill.addView(qrButton, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         addressTabCounter = tabCountControl("Tabs") { showTabs() }
-        addressPill.addView(addressTabCounter, LinearLayout.LayoutParams(dp(34), dp(34)))
+        addressPill.addView(addressTabCounter, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         pageSpinner = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = false
@@ -724,8 +725,8 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
 
-        bar.addView(addressPill, LinearLayout.LayoutParams(MATCH, dp(44)))
-        bar.addView(pageSpinner, LinearLayout.LayoutParams(MATCH, dp(2)).apply { topMargin = dp(2) })
+        bar.addView(addressPill, LinearLayout.LayoutParams(MATCH, dp(48)))
+        bar.addView(pageSpinner, LinearLayout.LayoutParams(MATCH, dp(2)))
         return bar
     }
 
@@ -734,12 +735,18 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(surfaceColor)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(0, 0, 0, 0)
         }
         back = TextView(this).apply {
             text = "‹"
             textSize = 26f
             gravity = Gravity.CENTER
+            includeFontPadding = false
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, dp(2))
             setTextColor(inkColor)
             contentDescription = "Back"
             setOnClickListener {
@@ -750,6 +757,12 @@ class MainActivity : ComponentActivity() {
             text = "›"
             textSize = 26f
             gravity = Gravity.CENTER
+            includeFontPadding = false
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, dp(2))
             setTextColor(inkColor)
             contentDescription = "Forward"
             setOnClickListener {
@@ -760,10 +773,14 @@ class MainActivity : ComponentActivity() {
             background = null
             setImageResource(R.drawable.toolbar_bookmark)
             imageTintList = ColorStateList.valueOf(inkColor)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(13), dp(13), dp(13), dp(13))
             contentDescription = "Bookmark"
             setOnClickListener { toggleBookmark() }
         }
-        homeToolbarButton = toolbarIcon(R.drawable.toolbar_home, "Home") { showHome(true) }
+        homeToolbarButton = toolbarIcon(R.drawable.toolbar_home, "Home") { showHome(true) }.apply {
+            setPadding(dp(13), dp(13), dp(13), dp(13))
+        }
         pinnedExtensionsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -774,18 +791,24 @@ class MainActivity : ComponentActivity() {
             text = "⋮"
             textSize = 22f
             gravity = Gravity.CENTER
+            includeFontPadding = false
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, 0)
             setTextColor(inkColor)
             contentDescription = "Menu"
             setOnClickListener { showBrowserMenu(it) }
         }
 
-        bar.addView(back, LinearLayout.LayoutParams(0, dp(44), 1f))
-        bar.addView(forward, LinearLayout.LayoutParams(0, dp(44), 1f))
-        bar.addView(homeToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
-        bar.addView(bookmarkButton, LinearLayout.LayoutParams(0, dp(44), 1f))
-        bar.addView(pinnedExtensionsContainer, LinearLayout.LayoutParams(WRAP, dp(44)))
-        bar.addView(tabCounter, LinearLayout.LayoutParams(0, dp(44), 1f))
-        bar.addView(menuToolbarButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        bar.addView(back, LinearLayout.LayoutParams(0, dp(48), 1f))
+        bar.addView(forward, LinearLayout.LayoutParams(0, dp(48), 1f))
+        bar.addView(homeToolbarButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        bar.addView(bookmarkButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        bar.addView(pinnedExtensionsContainer, LinearLayout.LayoutParams(WRAP, dp(48)))
+        bar.addView(tabCounter, LinearLayout.LayoutParams(0, dp(48), 1f))
+        bar.addView(menuToolbarButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         return bar
     }
 
@@ -870,7 +893,7 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
-            pinnedExtensionsContainer.addView(slot, LinearLayout.LayoutParams(dp(40), dp(44)))
+            pinnedExtensionsContainer.addView(slot, LinearLayout.LayoutParams(dp(44), dp(48)))
         }
         pinnedExtensionsContainer.visibility = View.VISIBLE
     }
@@ -913,21 +936,23 @@ class MainActivity : ComponentActivity() {
         }
         content.addView(brand, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(26) })
 
-        // Home search bar (frosted crystal pill)
+        // Home search bar (sharp frosted glass bar)
         val searchBox = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = GlassUi.glassHomeSearch(resources.displayMetrics.density)
-            elevation = dp(8).toFloat()
-            setPadding(dp(14), dp(4), dp(10), dp(4))
+            elevation = 0f
+            setPadding(dp(6), 0, dp(6), 0)
         }
         engineSelector = TextView(this).apply {
             textSize = 13f
             setTextColor(Color.WHITE)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            gravity = Gravity.CENTER_VERTICAL
+            includeFontPadding = false
+            setPadding(dp(8), 0, dp(8), 0)
             setOnClickListener { showEngineSelector(it) }
         }
         updateEngineSelector()
-        searchBox.addView(engineSelector)
+        searchBox.addView(engineSelector, LinearLayout.LayoutParams(WRAP, MATCH))
 
         val homeInput = EditText(this).apply {
             hint = "Search or enter address"
@@ -936,6 +961,9 @@ class MainActivity : ComponentActivity() {
             textSize = 15f
             background = null
             isSingleLine = true
+            includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, dp(4), 0)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO) {
@@ -948,16 +976,16 @@ class MainActivity : ComponentActivity() {
                 } else false
             }
         }
-        searchBox.addView(homeInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        searchBox.addView(homeInput, LinearLayout.LayoutParams(0, MATCH, 1f))
 
         val voiceBtn = toolbarIcon(R.drawable.home_voice_search, "Voice search") {
             startHomeVoiceSearch()
         }.apply {
-            // Home search pill always uses a dark translucent background over the wallpaper
+            // Home search bar always uses a dark translucent background over the wallpaper
             imageTintList = ColorStateList.valueOf(Color.WHITE)
         }
-        searchBox.addView(voiceBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
-        content.addView(searchBox, LinearLayout.LayoutParams(MATCH, dp(52)).apply { bottomMargin = dp(24) })
+        searchBox.addView(voiceBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
+        content.addView(searchBox, LinearLayout.LayoutParams(MATCH, dp(48)).apply { bottomMargin = dp(24) })
 
         // Home shortcuts grid
         homeShortcutsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1155,12 +1183,14 @@ class MainActivity : ComponentActivity() {
                     val wasHome = tab.atHome
                     val changedUrl = tab.url != url
                     tab.url = url
-                    tab.atHome = false
                     tab.hasPage = true
                     if (!restoringTabs && !tab.privateMode) {
                         recordHistory(if (changedUrl) "" else tab.title, url)
                     }
-                    if (tab === currentTab && wasHome) showHome(false)
+                    if (!tab.manualHome) {
+                        tab.atHome = false
+                        if (tab === currentTab && wasHome) showHome(false)
+                    }
                 }
                 if (tab === currentTab) {
                     if (!editingAddress && !tab.atHome) address.setText(tab.url)
@@ -1282,25 +1312,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onCloseRequest(session: GeckoSession) {
                 val idx = openTabs.indexOf(tab)
-                if (idx >= 0) {
-                    if (openTabs.size == 1) {
-                        tab.url = ""
-                        tab.title = "New tab"
-                        tab.atHome = true
-                        tab.hasPage = false
-                        tab.session.loadUri("about:blank")
-                        showHome(true)
-                    } else {
-                        val removed = openTabs.removeAt(idx)
-                        removed.session.close()
-                        when {
-                            idx < activeTabIndex -> activeTabIndex--
-                            activeTabIndex >= openTabs.size -> activeTabIndex = openTabs.lastIndex
-                        }
-                        selectTab(activeTabIndex)
-                    }
-                    saveTabs()
-                }
+                if (idx >= 0) closeTabAt(idx)
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -1357,7 +1369,7 @@ class MainActivity : ComponentActivity() {
         return tab
     }
 
-    private fun closeTabAt(idx: Int) {
+    private fun closeTabAt(idx: Int, preferredNextSession: GeckoSession? = null) {
         if (idx !in openTabs.indices) return
         if (openTabs.size == 1) {
             val tab = openTabs[0]
@@ -1365,6 +1377,8 @@ class MainActivity : ComponentActivity() {
             tab.title = "New tab"
             tab.atHome = true
             tab.hasPage = false
+            tab.manualHome = true
+            tab.session.stop()
             tab.session.loadUri("about:blank")
             showHome(true)
         } else {
@@ -1372,9 +1386,16 @@ class MainActivity : ComponentActivity() {
             if (::adBlocker.isInitialized) adBlocker.detachSession(removed.session)
             if (lastActiveSession === removed.session) lastActiveSession = null
             removed.session.close()
-            when {
-                idx < activeTabIndex -> activeTabIndex--
-                activeTabIndex >= openTabs.size -> activeTabIndex = openTabs.lastIndex
+            val preferredIdx = if (preferredNextSession != null) {
+                openTabs.indexOfFirst { it.session === preferredNextSession }
+            } else -1
+            if (preferredIdx >= 0) {
+                activeTabIndex = preferredIdx
+            } else {
+                when {
+                    idx < activeTabIndex -> activeTabIndex--
+                    activeTabIndex >= openTabs.size -> activeTabIndex = openTabs.lastIndex
+                }
             }
             selectTab(activeTabIndex)
         }
@@ -1391,8 +1412,13 @@ class MainActivity : ComponentActivity() {
             adBlocker.setTabActive(tab.session, true)
         }
         lastActiveSession = tab.session
-        browser.releaseSession()
-        browser.setSession(tab.session)
+        val amoled = preferences.getBoolean(AmoledThemeManager.PREF_KEY, false)
+        val webBackdrop = if (amoled) Color.BLACK else surfaceColor
+        if (browser.session !== tab.session) {
+            browser.releaseSession()
+            browser.coverUntilFirstPaint(webBackdrop)
+            browser.setSession(tab.session)
+        }
         showHome(tab.atHome)
         updateFullscreenUi()
         updateLoadingIndicator()
@@ -1404,15 +1430,19 @@ class MainActivity : ComponentActivity() {
         saveTabs()
     }
 
-    private fun showHome(show: Boolean) {
+    private fun showHome(show: Boolean, stopLoad: Boolean = false) {
         currentTab.atHome = show
+        currentTab.manualHome = show
         if (show) {
+            if (stopLoad) currentTab.session.stop()
             currentTab.mediaFullscreen = false
             currentTab.pageFullscreen = false
             updateFullscreenUi()
         }
-        home.visibility = if (show) View.VISIBLE else View.GONE
-        browser.visibility = if (show) View.GONE else View.VISIBLE
+        val homeVis = if (show) View.VISIBLE else View.GONE
+        val browserVis = if (show) View.GONE else View.VISIBLE
+        if (home.visibility != homeVis) home.visibility = homeVis
+        if (browser.visibility != browserVis) browser.visibility = browserVis
         if (!editingAddress) {
             address.setText(if (show) "" else currentTab.url)
         }
@@ -1440,6 +1470,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         currentTab.atHome = false
+        currentTab.hasPage = true
+        currentTab.manualHome = false
         currentTab.url = target
         showHome(false)
         currentTab.session.loadUri(target)
@@ -1448,8 +1480,8 @@ class MainActivity : ComponentActivity() {
     private fun showBrowserMenu(anchor: View) {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glassSheet(22)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = glassSheet(0)
+            setPadding(0, 0, 0, 0)
             elevation = dp(16).toFloat()
         }
         val menuScroll = ScrollView(this).apply {
@@ -2204,8 +2236,8 @@ class MainActivity : ComponentActivity() {
     private fun applyDialogEdgeToEdge(
         window: Window?,
         root: View,
-        padHorizontalDp: Int = 16,
-        padTopDp: Int = 8,
+        padHorizontalDp: Int = 12,
+        padTopDp: Int = 6,
         padBottomDp: Int = 12
     ) {
         window ?: return
@@ -2518,26 +2550,23 @@ class MainActivity : ComponentActivity() {
                 }
                 card.addView(textCol, LinearLayout.LayoutParams(0, WRAP, 1f))
                 card.addView(Button(this).apply {
-                    text = "✕"; setTextColor(cardFg); background = null
+                    text = "✕"
+                    textSize = 16f
+                    setTextColor(cardFg)
+                    background = null
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER
+                    minWidth = 0
+                    minimumWidth = 0
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(0, 0, 0, 0)
                     setOnClickListener {
                         if (openTabs.size == 1) {
-                            tab.url = ""
-                            tab.title = "New tab"
-                            tab.atHome = true
-                            tab.hasPage = false
-                            tab.session.loadUri("about:blank")
-                            showHome(true)
-                            saveTabs()
+                            closeTabAt(0)
                             dlg.dismiss()
                         } else {
-                            val removed = openTabs.removeAt(idx)
-                            removed.session.close()
-                            when {
-                                idx < activeTabIndex -> activeTabIndex--
-                                activeTabIndex >= openTabs.size -> activeTabIndex = openTabs.lastIndex
-                            }
-                            selectTab(activeTabIndex)
-                            saveTabs()
+                            closeTabAt(idx)
                             renderTabs()
                         }
                     }
@@ -2974,6 +3003,8 @@ class MainActivity : ComponentActivity() {
                     if (url.isNotBlank()) {
                         tab.url = url
                         tab.atHome = false
+                        tab.hasPage = true
+                        tab.manualHome = false
                         tab.session.loadUri(url)
                     }
                     openTabs.add(tab)
@@ -3051,7 +3082,7 @@ class MainActivity : ComponentActivity() {
         val box = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(Color.TRANSPARENT)
-            cornerRadius = dp(5).toFloat()
+            cornerRadius = 0f
             setStroke(dp(1).coerceAtLeast(2), strokeColor)
             setSize(dp(22), dp(22))
         }
@@ -3598,8 +3629,9 @@ class MainActivity : ComponentActivity() {
         setImageResource(res)
         imageTintList = ColorStateList.valueOf(inkColor)
         background = null
+        scaleType = ImageView.ScaleType.FIT_CENTER
         contentDescription = desc
-        setPadding(dp(6), dp(6), dp(6), dp(6))
+        setPadding(dp(9), dp(9), dp(9), dp(9))
         setOnClickListener { onClick() }
     }
 
@@ -3609,7 +3641,7 @@ class MainActivity : ComponentActivity() {
 
     private fun rounded(color: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = dp(radiusDp).toFloat()
+        cornerRadius = 0f
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
