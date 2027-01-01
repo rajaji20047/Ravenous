@@ -37,7 +37,6 @@ import android.text.TextWatcher
 import android.text.format.Formatter
 import android.util.Patterns
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -118,6 +117,7 @@ class MainActivity : ComponentActivity() {
         var activateWhenReady: Boolean = false,
         var scrollY: Int = 0,
         var preview: Bitmap? = null,
+        var parentSession: GeckoSession? = null,
         var security: GeckoSession.ProgressDelegate.SecurityInformation? = null
     )
 
@@ -421,23 +421,49 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when {
-                    editingAddress -> {
-                        editingAddress = false
-                        address.clearFocus()
-                        hideKeyboard()
-                        addressSuggestions.visibility = View.GONE
-                        updateButtons()
-                    }
-                    currentTab.canBack && !currentTab.atHome -> currentTab.session.goBack()
-                    !currentTab.atHome -> showHome(true)
-                    else -> {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
-                }
+                navigateBack(fromSystemGesture = true)
             }
         })
+    }
+
+    private fun navigateBack(fromSystemGesture: Boolean) {
+        val tab = currentTab
+        when {
+            tab.mediaFullscreen || tab.pageFullscreen -> {
+                tab.session.exitFullScreen()
+                tab.mediaFullscreen = false
+                tab.pageFullscreen = false
+                updateFullscreenUi()
+            }
+            editingAddress -> {
+                editingAddress = false
+                address.clearFocus()
+                hideKeyboard()
+                addressSuggestions.visibility = View.GONE
+                updateButtons()
+            }
+            !tab.atHome && tab.canBack -> {
+                tab.session.goBack()
+            }
+            !tab.atHome -> {
+                val parent = tab.parentSession
+                val parentIdx = if (parent != null) openTabs.indexOfFirst { it.session === parent } else -1
+                if (parentIdx >= 0 && openTabs.size > 1) {
+                    val childIdx = openTabs.indexOf(tab)
+                    if (childIdx >= 0) closeTabAt(childIdx)
+                    val refreshedParentIdx = openTabs.indexOfFirst { it.session === parent }
+                    if (refreshedParentIdx >= 0) selectTab(refreshedParentIdx)
+                } else {
+                    showHome(true)
+                }
+            }
+            fromSystemGesture -> {
+                finish()
+            }
+            tab.hasPage && tab.url.isNotBlank() -> {
+                showHome(false)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -714,7 +740,7 @@ class MainActivity : ComponentActivity() {
             setTextColor(inkColor)
             contentDescription = "Back"
             setOnClickListener {
-                if (currentTab.canBack) currentTab.session.goBack() else showHome(true)
+                navigateBack(fromSystemGesture = false)
             }
         }
         forward = TextView(this).apply {
@@ -723,7 +749,9 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             setTextColor(inkColor)
             contentDescription = "Forward"
-            setOnClickListener { if (currentTab.canForward) currentTab.session.goForward() }
+            setOnClickListener {
+                if (!currentTab.atHome && currentTab.canForward) currentTab.session.goForward()
+            }
         }
         bookmarkButton = ImageButton(this).apply {
             background = null
@@ -1140,6 +1168,7 @@ class MainActivity : ComponentActivity() {
                     url = uri
                     atHome = false
                     hasPage = true
+                    parentSession = session
                 }
                 openTabs.add(created)
                 selectTab(openTabs.lastIndex)
@@ -1498,11 +1527,16 @@ class MainActivity : ComponentActivity() {
     private fun showExtensionsSheet() {
         if (!::adBlocker.isInitialized || isFinishing || isDestroyed) return
         extensionsDialog?.dismiss()
-        val dlg = Dialog(
+        val dlg = ComponentDialog(
             this,
             if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark
         )
         extensionsDialog = dlg
+        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                dlg.dismiss()
+            }
+        })
         val prevOnChanged = adBlocker.onChanged
         dlg.setOnDismissListener {
             if (extensionsDialog === dlg) extensionsDialog = null
@@ -1773,7 +1807,7 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(surfaceColor)
             setPadding(dp(16), dp(8), dp(16), dp(16))
         }
-        val dlg = Dialog(this, if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark)
+        val dlg = ComponentDialog(this, if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark)
         settingsDialog = dlg
         val prevOnChanged = if (::adBlocker.isInitialized) adBlocker.onChanged else null
         dlg.setOnDismissListener {
@@ -1783,13 +1817,16 @@ class MainActivity : ComponentActivity() {
                 updateExtensionPinIcon()
             }
         }
-        dlg.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && page != "main") {
-                dlg.dismiss()
-                openSettings("main")
-                true
-            } else false
-        }
+        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (page != "main") {
+                    dlg.dismiss()
+                    openSettings("main")
+                } else {
+                    dlg.dismiss()
+                }
+            }
+        })
 
         val header = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -2376,9 +2413,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showTabs() {
-        val dlg = Dialog(this, if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark)
+        val dlg = ComponentDialog(this, if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark)
         tabsDialog = dlg
         dlg.setOnDismissListener { if (tabsDialog === dlg) tabsDialog = null }
+        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                dlg.dismiss()
+            }
+        })
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(surfaceColor)
@@ -2642,7 +2684,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(surfaceColor)
         }
-        val dlg = Dialog(
+        val dlg = ComponentDialog(
             this,
             if (isLightTheme) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark
         )
@@ -2763,12 +2805,11 @@ class MainActivity : ComponentActivity() {
         extensionDialog = dlg
         activeExtensionTitle = title
 
-        dlg.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && popupCanBack) {
-                session.goBack()
-                true
-            } else false
-        }
+        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (popupCanBack) session.goBack() else dlg.dismiss()
+            }
+        })
         dlg.setOnDismissListener {
             runCatching { view.releaseSession() }
             runCatching { session.close() }
@@ -2842,6 +2883,7 @@ class MainActivity : ComponentActivity() {
                             this.url = url
                             atHome = false
                             hasPage = true
+                            parentSession = currentTab.session
                         }
                         openTabs.add(t)
                         t.session.loadUri(url)
@@ -2991,8 +3033,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateButtons() {
-        back.alpha = if (currentTab.canBack || !currentTab.atHome) 1f else 0.35f
-        forward.alpha = if (currentTab.canForward) 1f else 0.35f
+        val canToolbarBack = !currentTab.atHome || (currentTab.hasPage && currentTab.url.isNotBlank())
+        back.alpha = if (canToolbarBack) 1f else 0.35f
+        forward.alpha = if (currentTab.canForward && !currentTab.atHome) 1f else 0.35f
     }
 
     private fun updateBookmarkButton() {
