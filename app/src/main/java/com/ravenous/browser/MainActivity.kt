@@ -297,34 +297,33 @@ class MainActivity : ComponentActivity() {
         }
 
     private val surfaceColor: Int
-        get() = when {
-            isPrivateActive -> privateSurface
-            isLightTheme -> Color.rgb(250, 251, 253)
-            else -> Color.rgb(18, 18, 23)
-        }
+        get() = GlassUi.surface(isLightTheme, isPrivateActive)
 
     private val panelColor: Int
-        get() = when {
-            isPrivateActive -> privatePanel
-            isLightTheme -> Color.rgb(234, 237, 243)
-            else -> Color.rgb(32, 32, 38)
-        }
+        get() = GlassUi.panelFill(isLightTheme, isPrivateActive)
 
     private val inkColor: Int
-        get() = if (isLightTheme) Color.rgb(22, 27, 35) else Color.WHITE
+        get() = GlassUi.ink(isLightTheme)
 
     private val mutedColor: Int
-        get() = if (isLightTheme) Color.rgb(82, 89, 102) else Color.rgb(184, 184, 194)
+        get() = GlassUi.muted(isLightTheme)
 
     private val dividerColor: Int
-        get() = when {
-            isPrivateActive -> Color.rgb(62, 50, 84)
-            isLightTheme -> Color.rgb(214, 219, 228)
-            else -> Color.rgb(48, 48, 56)
-        }
+        get() = GlassUi.divider(isLightTheme, isPrivateActive)
 
-    private fun onAccentColor(bg: Int = accentColor): Int =
-        if (ColorUtils.calculateLuminance(bg) > 0.5) Color.rgb(22, 27, 35) else Color.WHITE
+    private fun glassCard(radiusDp: Int = 18): GradientDrawable =
+        GlassUi.glassCard(resources.displayMetrics.density, isLightTheme, isPrivateActive, radiusDp)
+
+    private fun glassPill(radiusDp: Int = 24): GradientDrawable =
+        GlassUi.glassPill(resources.displayMetrics.density, isLightTheme, isPrivateActive, radiusDp)
+
+    private fun glassSheet(radiusDp: Int = 22): GradientDrawable =
+        GlassUi.glassSheet(resources.displayMetrics.density, isLightTheme, isPrivateActive, radiusDp)
+
+    private fun glassAccentBtn(bg: Int = accentColor, radiusDp: Int = 14): GradientDrawable =
+        GlassUi.glassAccentButton(resources.displayMetrics.density, bg, radiusDp)
+
+    private fun onAccentColor(bg: Int = accentColor): Int = GlassUi.onAccent(bg)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -570,8 +569,8 @@ class MainActivity : ComponentActivity() {
         // Pull-to-refresh indicator
         pullIndicator = FrameLayout(this).apply {
             visibility = View.GONE
-            background = rounded(panelColor, 24)
-            elevation = dp(6).toFloat()
+            background = glassPill(24)
+            elevation = dp(10).toFloat()
         }
         pullSpinner = ProgressBar(this).apply {
             indeterminateTintList = ColorStateList.valueOf(accentColor)
@@ -653,7 +652,8 @@ class MainActivity : ComponentActivity() {
         }
         addressPill = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(panelColor, 24)
+            background = glassPill(26)
+            elevation = dp(4).toFloat()
             setPadding(dp(8), 0, dp(8), 0)
         }
 
@@ -877,11 +877,12 @@ class MainActivity : ComponentActivity() {
         homeWallpaperView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageResource(R.drawable.raven_wallpaper)
+            GlassUi.applyWallpaperBlur(this, GlassUi.WALLPAPER_BLUR_RADIUS)
         }
         frame.addView(homeWallpaperView, matchParent())
 
         homeBackdrop = View(this).apply {
-            setBackgroundColor(Color.argb(120, 12, 12, 18))
+            background = GlassUi.homeBackdrop(isLightTheme, isPrivateActive)
         }
         frame.addView(homeBackdrop, matchParent())
 
@@ -889,28 +890,32 @@ class MainActivity : ComponentActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(48), dp(20), dp(32))
+            setPadding(dp(20), dp(52), dp(20), dp(36))
         }
 
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.raven_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
+            elevation = dp(8).toFloat()
         }
-        content.addView(logo, LinearLayout.LayoutParams(dp(72), dp(72)).apply { bottomMargin = dp(12) })
+        content.addView(logo, LinearLayout.LayoutParams(dp(76), dp(76)).apply { bottomMargin = dp(12) })
 
         val brand = TextView(this).apply {
             text = "Ravenous"
-            textSize = 28f
+            textSize = 30f
+            letterSpacing = 0.02f
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
+            setShadowLayer(dp(10).toFloat(), 0f, dp(2).toFloat(), Color.argb(140, 0, 0, 0))
         }
-        content.addView(brand, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(24) })
+        content.addView(brand, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(26) })
 
-        // Home search bar
+        // Home search bar (frosted crystal pill)
         val searchBox = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Color.argb(215, 28, 28, 36), 28)
-            setPadding(dp(12), dp(4), dp(8), dp(4))
+            background = GlassUi.glassHomeSearch(resources.displayMetrics.density)
+            elevation = dp(8).toFloat()
+            setPadding(dp(14), dp(4), dp(10), dp(4))
         }
         engineSelector = TextView(this).apply {
             textSize = 13f
@@ -995,13 +1000,15 @@ class MainActivity : ComponentActivity() {
             tile.addView(
                 TextView(this).apply {
                     text = label
-                    textSize = 11f
+                    textSize = 11.5f
+                    letterSpacing = 0.01f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setTextColor(Color.WHITE)
+                    setShadowLayer(dp(6).toFloat(), 0f, dp(1).toFloat(), Color.argb(165, 0, 0, 0))
                     gravity = Gravity.CENTER
                 },
-                LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) }
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(7) }
             )
             row?.addView(tile, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
@@ -1431,25 +1438,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showBrowserMenu(anchor: View) {
-        val bg = panelColor
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(bg, 16)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            elevation = dp(8).toFloat()
+            background = glassSheet(22)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            elevation = dp(16).toFloat()
         }
-        val menuScroll = ScrollView(this).apply { addView(container) }
-        val maxMenuHeight = (resources.displayMetrics.heightPixels * 0.72f).toInt()
-        val popup = PopupWindow(menuScroll, dp(248), WRAP, true).apply {
+        val menuScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(container)
+        }
+        val maxMenuHeight = (resources.displayMetrics.heightPixels * 0.74f).toInt()
+        val popup = PopupWindow(menuScroll, dp(256), WRAP, true).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             isOutsideTouchable = true
-            elevation = dp(10).toFloat()
+            elevation = dp(16).toFloat()
         }
 
         fun entry(label: String, iconRes: Int, active: Boolean = false, action: () -> Unit) {
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+                if (active) {
+                    background = rounded(ColorUtils.setAlphaComponent(accentColor, 34), 14)
+                }
                 setOnClickListener {
                     popup.dismiss()
                     action()
@@ -1463,6 +1475,8 @@ class MainActivity : ComponentActivity() {
             row.addView(TextView(this).apply {
                 text = if (active) "✓ $label" else label
                 textSize = 15f
+                letterSpacing = 0.005f
+                setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(tint)
             })
             container.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -1510,7 +1524,7 @@ class MainActivity : ComponentActivity() {
         entry("Exit Ravenous", R.drawable.menu_exit) { finishAffinity() }
 
         menuScroll.measure(
-            View.MeasureSpec.makeMeasureSpec(dp(248), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(dp(256), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(maxMenuHeight, View.MeasureSpec.AT_MOST)
         )
         val measuredH = menuScroll.measuredHeight.coerceAtMost(maxMenuHeight)
@@ -1654,8 +1668,8 @@ class MainActivity : ComponentActivity() {
         val pinned = isExtensionPinned(addon.slug)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(panelColor, 14)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = glassCard(18)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
         }
         val topRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val iconView = ImageView(this).apply {
@@ -1900,8 +1914,8 @@ class MainActivity : ComponentActivity() {
                 categories.forEach { cat ->
                     val row = LinearLayout(this).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        background = rounded(panelColor, 14)
-                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        background = glassCard(18)
+                        setPadding(dp(14), dp(13), dp(14), dp(13))
                         setOnClickListener {
                             dlg.dismiss()
                             when (cat.page) {
@@ -2059,8 +2073,7 @@ class MainActivity : ComponentActivity() {
                     val selected = name == current
                     val row = LinearLayout(this).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        val bg = if (selected) accentColor else panelColor
-                        background = rounded(bg, 14)
+                        background = if (selected) glassAccentBtn(accentColor, 16) else glassCard(16)
                         setPadding(dp(16), dp(14), dp(16), dp(14))
                         setOnClickListener {
                             preferences.edit()
@@ -2102,7 +2115,7 @@ class MainActivity : ComponentActivity() {
             "about" -> {
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = rounded(panelColor, 16)
+                    background = glassCard(20)
                     setPadding(dp(18), dp(18), dp(18), dp(18))
                 }
                 card.addView(TextView(this).apply {
@@ -2136,7 +2149,7 @@ class MainActivity : ComponentActivity() {
         text = label
         textSize = sizeSp
         setTextColor(inkColor)
-        background = null
+        background = GlassUi.glassIconCircle(resources.displayMetrics.density, isLightTheme, isPrivateActive)
         stateListAnimator = null
         minWidth = 0
         minimumWidth = 0
@@ -2152,10 +2165,11 @@ class MainActivity : ComponentActivity() {
     private fun styledButton(label: String, primary: Boolean, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         textSize = 14f
+        letterSpacing = 0.01f
         isAllCaps = false
         val bg = if (primary) accentColor else panelColor
         setTextColor(if (primary) onAccentColor(bg) else inkColor)
-        background = rounded(bg, 12)
+        background = if (primary) glassAccentBtn(accentColor, 14) else glassPill(14)
         stateListAnimator = null
         setPadding(dp(14), 0, dp(14), 0)
         minWidth = 0
@@ -2183,6 +2197,7 @@ class MainActivity : ComponentActivity() {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setBackgroundDrawable(ColorDrawable(surfaceColor))
+        GlassUi.applyWindowBlur(window, GlassUi.WINDOW_BLUR_RADIUS)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -2235,14 +2250,14 @@ class MainActivity : ComponentActivity() {
         }
         if (wrapCard) {
             val card = LinearLayout(this).apply {
-                background = rounded(panelColor, 14)
-                setPadding(dp(12), dp(2), dp(12), dp(2))
+                background = glassCard(18)
+                setPadding(dp(14), dp(3), dp(14), dp(3))
                 gravity = Gravity.CENTER_VERTICAL
-                addView(toggle, LinearLayout.LayoutParams(MATCH, dp(52)))
+                addView(toggle, LinearLayout.LayoutParams(MATCH, dp(54)))
             }
-            parent.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) })
+            parent.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(9) })
         } else {
-            parent.addView(toggle, LinearLayout.LayoutParams(MATCH, dp(48)))
+            parent.addView(toggle, LinearLayout.LayoutParams(MATCH, dp(50)))
         }
     }
 
@@ -2276,7 +2291,7 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
         val settingsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(panelColor, 14)
+            background = glassCard(18)
             setPadding(dp(14), dp(6), dp(14), dp(6))
             visibility = if (showSettings) View.VISIBLE else View.GONE
         }
@@ -2331,8 +2346,8 @@ class MainActivity : ComponentActivity() {
                         items.forEach { item ->
                             val card = LinearLayout(this).apply {
                                 orientation = LinearLayout.VERTICAL
-                                background = rounded(panelColor, 14)
-                                setPadding(dp(12), dp(10), dp(12), dp(10))
+                                background = glassCard(18)
+                                setPadding(dp(14), dp(12), dp(14), dp(12))
                                 setOnClickListener {
                                     if (item.status == DownloadManager.STATUS_SUCCESSFUL) {
                                         runCatching { startActivity(downloads.openIntent(item.id)) }
@@ -2463,8 +2478,8 @@ class MainActivity : ComponentActivity() {
                 val cardFg = if (isActive) onAccentColor(cardBg) else inkColor
                 val card = LinearLayout(this).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    background = rounded(cardBg, 14)
-                    setPadding(dp(14), dp(10), dp(6), dp(10))
+                    background = if (isActive) glassAccentBtn(accentColor, 18) else glassCard(18)
+                    setPadding(dp(14), dp(11), dp(8), dp(11))
                     setOnClickListener {
                         selectTab(idx)
                         dlg.dismiss()
@@ -2647,6 +2662,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun tintAlertDialog(dlg: AlertDialog) {
+        dlg.window?.let { win ->
+            win.setBackgroundDrawable(glassSheet(24))
+            GlassUi.applyWindowBlur(win, GlassUi.WINDOW_BLUR_RADIUS)
+        }
         dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accentColor)
         dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(mutedColor)
         dlg.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(accentColor)
@@ -2970,14 +2989,15 @@ class MainActivity : ComponentActivity() {
         val accent = accentColor
         val div = dividerColor
 
+        val barBg = GlassUi.bar(isLightTheme, isPrivateActive)
         browserRoot.setBackgroundColor(surf)
-        pageBar.setBackgroundColor(surf)
-        addressPill.background = rounded(panel, 24)
+        pageBar.setBackgroundColor(barBg)
+        addressPill.background = glassPill(26)
         addressDivider.setBackgroundColor(div)
-        addressSuggestions.setBackgroundColor(panel)
-        bottomDock.setBackgroundColor(surf)
+        addressSuggestions.background = glassSheet(18)
+        bottomDock.setBackgroundColor(barBg)
         bottomDivider.setBackgroundColor(div)
-        bottomToolbar.setBackgroundColor(surf)
+        bottomToolbar.setBackgroundColor(Color.TRANSPARENT)
         address.setTextColor(ink)
         address.setHintTextColor(muted)
         siteInfoButton.imageTintList = ColorStateList.valueOf(ink)
@@ -2992,17 +3012,12 @@ class MainActivity : ComponentActivity() {
         tabCounter.background = tabBadgeBackground(tabBorderColor)
         addressTabCounter.setTextColor(tabBorderColor)
         addressTabCounter.background = tabBadgeBackground(tabBorderColor)
-        pullIndicator.background = rounded(panel, 24)
+        pullIndicator.background = glassPill(24)
         pullSpinner.indeterminateTintList = ColorStateList.valueOf(accent)
         pullIcon.imageTintList = ColorStateList.valueOf(ink)
         pageSpinner.progressTintList = ColorStateList.valueOf(accent)
-        homeBackdrop.setBackgroundColor(
-            when {
-                isPrivateActive -> Color.argb(170, 22, 14, 38)
-                isLightTheme -> Color.argb(100, 18, 22, 32)
-                else -> Color.argb(135, 10, 10, 16)
-            }
-        )
+        homeBackdrop.background = GlassUi.homeBackdrop(isLightTheme, isPrivateActive)
+        GlassUi.applyWallpaperBlur(homeWallpaperView, GlassUi.WALLPAPER_BLUR_RADIUS)
         updateBookmarkButton()
         updateExtensionPinIcon()
 
@@ -3188,8 +3203,8 @@ class MainActivity : ComponentActivity() {
     private fun buildAutoplaySettingCard(): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(panelColor, 14)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = glassCard(18)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
         }
         val title = TextView(this).apply {
             text = "Autoplay media"
@@ -3224,7 +3239,7 @@ class MainActivity : ComponentActivity() {
                     textSize = 13f
                     isAllCaps = false
                     setTextColor(if (selected) onAccentColor(btnBg) else inkColor)
-                    background = rounded(btnBg, 10)
+                    background = if (selected) glassAccentBtn(accentColor, 12) else glassPill(12)
                     stateListAnimator = null
                     minWidth = 0
                     minimumWidth = 0
@@ -3536,17 +3551,20 @@ class MainActivity : ComponentActivity() {
         return if (res != 0) {
             ImageView(this).apply {
                 setImageResource(res)
-                background = rounded(Color.argb(200, 32, 32, 42), 16)
-                setPadding(dp(10), dp(10), dp(10), dp(10))
+                background = GlassUi.glassHomeTile(resources.displayMetrics.density)
+                elevation = dp(4).toFloat()
+                setPadding(dp(11), dp(11), dp(11), dp(11))
                 layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             }
         } else {
             TextView(this).apply {
                 text = label.take(1).uppercase()
                 textSize = 18f
+                setTypeface(typeface, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = rounded(accentColor, 16)
+                setTextColor(onAccentColor(accentColor))
+                background = glassAccentBtn(accentColor, 18)
+                elevation = dp(4).toFloat()
                 layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             }
         }

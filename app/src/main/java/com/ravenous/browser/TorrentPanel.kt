@@ -57,10 +57,11 @@ class TorrentPanel(
 
     private val engine = TorrentEngine.get(activity)
     private val handler = Handler(Looper.getMainLooper())
-    private val ink = if (light) Color.rgb(22, 27, 35) else Color.WHITE
-    private val muted = if (light) Color.rgb(82, 89, 102) else Color.rgb(184, 184, 194)
-    private val surface = if (light) Color.rgb(250, 251, 253) else Color.rgb(18, 18, 23)
-    private val card = if (light) Color.rgb(234, 237, 243) else Color.rgb(32, 32, 38)
+    private val density = activity.resources.displayMetrics.density
+    private val ink = GlassUi.ink(light)
+    private val muted = GlassUi.muted(light)
+    private val surface = GlassUi.surface(light, privateMode = false)
+    private val card = GlassUi.panelFill(light, privateMode = false)
     private val dialog = ComponentDialog(
         activity,
         if (light) android.R.style.Theme_DeviceDefault_Light_NoActionBar else R.style.Theme_Ravenous_BraveDark
@@ -88,6 +89,7 @@ class TorrentPanel(
             addView(
                 button("✕") { dialog.dismiss() }.apply {
                     contentDescription = "Close torrents"
+                    background = GlassUi.glassIconCircle(density, light, privateMode = false)
                 },
                 LinearLayout.LayoutParams(dp(44), dp(44))
             )
@@ -101,8 +103,8 @@ class TorrentPanel(
             setHintTextColor(muted)
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setPadding(dp(12), 0, dp(12), 0)
-            background = background(card, 12)
+            setPadding(dp(14), 0, dp(14), 0)
+            background = GlassUi.glassPill(density, light, privateMode = false, radiusDp = 22)
         }
         val magnetRow = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -195,6 +197,7 @@ class TorrentPanel(
             }
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.setBackgroundDrawable(ColorDrawable(surface))
+            GlassUi.applyWindowBlur(window, GlassUi.WINDOW_BLUR_RADIUS)
             window.statusBarColor = Color.TRANSPARENT
             window.navigationBarColor = Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -248,8 +251,8 @@ class TorrentPanel(
             for (item in current) {
                 val container = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = background(card)
-                    setPadding(dp(12), dp(12), dp(12), dp(8))
+                    background = GlassUi.glassCard(density, light, privateMode = false, radiusDp = 18)
+                    setPadding(dp(14), dp(13), dp(14), dp(10))
                 }
                 val titleView = text(item.name, 15f).apply {
                     maxLines = 1
@@ -528,7 +531,8 @@ class TorrentPanel(
         dlg.show()
         dlg.window?.let { window ->
             window.setGravity(Gravity.BOTTOM)
-            window.setBackgroundDrawable(background(card, 24))
+            window.setBackgroundDrawable(GlassUi.glassSheet(density, light, privateMode = false, radiusDp = 24))
+            GlassUi.applyWindowBlur(window, GlassUi.WINDOW_BLUR_RADIUS)
         }
         dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(accent)
         dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
@@ -554,12 +558,14 @@ class TorrentPanel(
         textSize = 13f
         isAllCaps = false
         setTextColor(ink)
+        stateListAnimator = null
+        includeFontPadding = false
         minWidth = 0
         minimumWidth = 0
         minHeight = 0
         minimumHeight = 0
-        setPadding(dp(8), 0, dp(8), 0)
-        background = background(card, 10)
+        setPadding(dp(12), 0, dp(12), 0)
+        background = GlassUi.glassPill(density, light, privateMode = false, radiusDp = 14)
         setOnClickListener { onClick() }
         contentDescription = label
     }

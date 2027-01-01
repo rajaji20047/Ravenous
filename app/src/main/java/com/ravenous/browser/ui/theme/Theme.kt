@@ -13,33 +13,33 @@ import androidx.compose.ui.platform.LocalContext
 private val DarkColorScheme = darkColorScheme(
     primary = Color(0xFFFF1841),
     onPrimary = Color.White,
-    secondary = Color(0xFFB8B8C2),
-    onSecondary = Color(0xFF121217),
-    tertiary = Color(0xFFEFEFF2),
-    background = Color(0xFF121217),
-    onBackground = Color.White,
-    surface = Color(0xFF121217),
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF202026),
-    onSurfaceVariant = Color(0xFFB8B8C2),
+    secondary = Color(0xFFAEB5C4),
+    onSecondary = Color(0xFF0D0F16),
+    tertiary = Color(0xFFF6F8FC),
+    background = Color(0xFF0D0F16),
+    onBackground = Color(0xFFF6F8FC),
+    surface = Color(0xFF121520),
+    onSurface = Color(0xFFF6F8FC),
+    surfaceVariant = Color(0xFF1F2433),
+    onSurfaceVariant = Color(0xFFAEB5C4),
     surfaceTint = Color.Transparent,
-    outline = Color(0xFF303038)
+    outline = Color(0x38FFFFFF)
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFFFF1841),
     onPrimary = Color.White,
-    secondary = Color(0xFF4E5967),
+    secondary = Color(0xFF565F70),
     onSecondary = Color.White,
-    tertiary = Color(0xFF161B23),
-    background = Color(0xFFFAFBFD),
-    onBackground = Color(0xFF161B23),
-    surface = Color(0xFFFAFBFD),
-    onSurface = Color(0xFF161B23),
-    surfaceVariant = Color(0xFFEAEDF3),
-    onSurfaceVariant = Color(0xFF4E5967),
+    tertiary = Color(0xFF10151E),
+    background = Color(0xFFF4F6FA),
+    onBackground = Color(0xFF10151E),
+    surface = Color(0xFFF8FAFD),
+    onSurface = Color(0xFF10151E),
+    surfaceVariant = Color(0xFFE9EEF6),
+    onSurfaceVariant = Color(0xFF565F70),
     surfaceTint = Color.Transparent,
-    outline = Color(0xFFD0D5DD)
+    outline = Color(0x1A161B23)
 )
 
 @Composable
